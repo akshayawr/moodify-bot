@@ -1,5 +1,4 @@
 import os
-import re
 import logging
 import anthropic
 from dotenv import load_dotenv
@@ -65,22 +64,9 @@ async def send_response(update: Update, text: str, reply_markup=None):
     for i, chunk in enumerate(chunks):
         markup = reply_markup if i == len(chunks) - 1 else None
         try:
-            await update.message.reply_text(
-                chunk,
-                parse_mode="Markdown",
-                reply_markup=markup,
-                disable_web_page_preview=True
-            )
+            await update.message.reply_text(chunk, parse_mode="Markdown", reply_markup=markup)
         except Exception:
             await update.message.reply_text(chunk, reply_markup=markup)
-
-# ─── Song format instruction (tells Claude to generate YT links itself) ────────
-
-SONG_FORMAT = """For every song you recommend, format it on its own line EXACTLY like this:
-🎵 [Song Title - Artist Name](https://music.youtube.com/search?q=Song+Title+Artist+Name)
-Replace spaces with + in the URL. Example:
-🎵 [Blinding Lights - The Weeknd](https://music.youtube.com/search?q=Blinding+Lights+The+Weeknd)
-Every single song MUST have this clickable link format. No exceptions."""
 
 # ─── /start ────────────────────────────────────────────────────────────────────
 
@@ -96,7 +82,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• Match songs to any vibe or scenario\n"
         "• Find a song from lyrics you half-remember\n"
         "• Drop a fresh Song of the Day\n\n"
-        "Every song comes with a YouTube Music link 🎵\n\n"
         "Pick an option or just type anything:",
         parse_mode="Markdown",
         reply_markup=main_menu_keyboard()
@@ -114,8 +99,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "*/vibe* — Songs for any scenario or setting\n"
         "*/lyric* — Find a song from lyrics\n"
         "*/sotd* — Song of the Day\n"
-        "*/start* — Main menu\n\n"
-        "Every recommendation includes a YouTube Music link! 🎵",
+        "*/start* — Main menu",
         parse_mode="Markdown"
     )
 
@@ -154,7 +138,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         },
         "menu_vibe": {
             "mode": "vibe",
-            "text": "✨ *Vibe Check*\n\nDescribe any scenario, setting, or feeling.\n\n_Examples: late night drive, gym session, rainy Sunday morning, crying in the shower, studying at 2am..._",
+            "text": "✨ *Vibe Check*\n\nDescribe any scenario, setting, or feeling.\n\n_Examples: late night drive, gym session, rainy Sunday, crying in the shower, studying at 2am..._",
         },
         "menu_lyric": {
             "mode": "lyric",
@@ -177,7 +161,6 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.edit_message_text(
                 response,
                 parse_mode="Markdown",
-                disable_web_page_preview=True,
                 reply_markup=back_keyboard()
             )
         except Exception as e:
@@ -243,7 +226,6 @@ async def sotd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             response,
             parse_mode="Markdown",
-            disable_web_page_preview=True,
             reply_markup=back_keyboard()
         )
     except Exception as e:
@@ -258,73 +240,67 @@ def build_mood_prompt(mood: str, language: str) -> str:
         if language.lower() not in ("any", "all", "no preference")
         else "Mix languages freely."
     )
-    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-{SONG_FORMAT}
+    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis. Keep responses clean and readable — no markdown symbols like * or _.
 
 The user is feeling: "{mood}"
 {lang}
 
 Give them:
-1. 🎭 Short warm empathetic response (1-2 sentences)
-2. 8 songs matching this mood — each as a clickable link, then one sentence on why it fits
-3. 🎤 2-3 artists to explore for this mood (no links needed for artists, just names)"""
+1. A short warm empathetic response to their mood (1-2 sentences)
+2. 8 song recommendations matching this mood — for each write: Song Title - Artist Name, then one sentence on why it fits
+3. 2-3 artists to explore for this mood"""
 
 def build_artist_prompt(artist: str) -> str:
-    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-{SONG_FORMAT}
+    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis. Keep responses clean — no markdown symbols like * or _.
 
 The user loves: "{artist}"
 
 Give them:
-1. 🎤 2-sentence description of what makes this artist special
-2. 6 similar artists — name, one sentence why, then one must-listen song as a clickable link
-3. 🔥 5 deep cuts / underrated songs by "{artist}" — each as a clickable link"""
+1. A 2-sentence description of what makes this artist special
+2. 6 similar artists — for each: artist name, one sentence why they're similar, one must-listen song
+3. 5 deep cuts / underrated songs by "{artist}" that true fans love"""
 
 def build_song_prompt(song: str) -> str:
-    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-{SONG_FORMAT}
+    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis. Keep responses clean — no markdown symbols like * or _.
 
-Analyse: "{song}"
+Analyse this song: "{song}"
 
-1. 🎵 Overview — genre, era, artist background (3-4 sentences)
-2. 🎭 Mood & vibe — what emotions does it evoke
-3. 📖 Themes & meaning — what it's really about
-4. 🎸 Notable musical elements — production, instruments, techniques
-5. 🔗 6 similar songs — each as a clickable link"""
+1. Overview — genre, era, artist background (3-4 sentences)
+2. Mood and vibe — what emotions does it evoke
+3. Themes and meaning — what it's really about
+4. Notable musical elements — production, instruments, techniques
+5. 6 similar songs they'll love"""
 
 def build_genre_prompt(genre: str) -> str:
-    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-{SONG_FORMAT}
+    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis. Keep responses clean — no markdown symbols like * or _.
 
-Explore: "{genre}"
+Explore this genre/scene: "{genre}"
 
-1. 🌍 Short exciting intro (3-4 sentences)
-2. 👑 5 legendary artists — each with one iconic song as a clickable link
-3. 🔥 5 current artists — each with one hot song as a clickable link
-4. Starter playlist: 8 songs each as a clickable link
-5. 💡 One fun fact about this genre"""
+1. A short exciting intro (3-4 sentences)
+2. 5 legendary artists — each with one iconic song
+3. 5 current artists — each with one hot song
+4. A starter playlist of 8 songs perfect for a first-timer
+5. One fun fact about this genre"""
 
 def build_vibe_prompt(vibe: str) -> str:
-    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-{SONG_FORMAT}
+    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis. Keep responses clean — no markdown symbols like * or _.
 
-The user's vibe/scenario: "{vibe}"
+The user's vibe or scenario: "{vibe}"
 
 Give them:
-1. ✨ One sentence capturing the vibe perfectly
-2. 10 songs that perfectly soundtrack this scenario — each as a clickable link, with one sentence on why it fits
-3. 💿 A creative playlist name for this vibe"""
+1. One sentence capturing the vibe perfectly
+2. 10 songs that perfectly soundtrack this scenario — for each: Song Title - Artist Name, then one sentence on why it fits
+3. A creative playlist name for this vibe"""
 
 def build_lyric_prompt(lyrics: str) -> str:
-    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-{SONG_FORMAT}
+    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis. Keep responses clean — no markdown symbols like * or _.
 
 The user is trying to find a song. Here's what they remember:
 "{lyrics}"
 
-1. 🎤 Your best guess — be confident if sure, give 2-3 options if unsure, each as a clickable link
-2. 📖 Brief explanation of why you think it's that song
-3. 🔗 4 similar songs — each as a clickable link
+1. Your best guess at the song — be confident if sure, give 2-3 options if unsure
+2. A brief explanation of why you think it's that song
+3. 4 similar songs they might also like
 
 If you genuinely can't identify it, suggest they try Shazam or Google the lyrics."""
 
@@ -334,18 +310,17 @@ def build_sotd_prompt() -> str:
         "indie pop", "R&B", "hip-hop", "electronic", "jazz", "soul",
         "alternative", "afrobeats", "k-pop", "latin pop", "folk", "funk"
     ])
-    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-{SONG_FORMAT}
+    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis. Keep responses clean — no markdown symbols like * or _.
 
 Pick ONE exceptional song as today's Song of the Day. Draw from the {genre} world but feel free to surprise.
 Pick something fresh — not the most obvious overplayed choice.
 
 Give:
-1. The Song of the Day as a clickable link
-2. 🎭 Vibe — 2 sentences on the mood and feel
-3. 📖 Why today — 1-2 sentences on why this song is worth listening to right now
-4. 🎸 One thing to listen out for — a specific detail that makes it special
-5. 🔗 3 more songs in a similar vein — each as a clickable link"""
+1. The Song of the Day — Song Title - Artist Name
+2. Vibe — 2 sentences on the mood and feel
+3. Why today — 1-2 sentences on why this song is worth listening to right now
+4. One thing to listen out for — a specific detail that makes it special
+5. 3 more songs in a similar vein"""
 
 # ─── Handle text messages ──────────────────────────────────────────────────────
 
@@ -360,10 +335,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.user_data["mood"] = user_input
             context.user_data["mode"] = "mood_waiting_language"
             await update.message.reply_text(
-                f"Got it — you're feeling *{user_input}* 🎭\n\n"
+                f"Got it — you're feeling {user_input} 🎭\n\n"
                 "What language would you like the songs in?\n\n"
-                "_e.g: English, Korean, Spanish, Tamil, Hindi, Any..._",
-                parse_mode="Markdown"
+                "e.g: English, Korean, Spanish, Tamil, Hindi, Any...",
             )
             return
 
@@ -397,8 +371,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         else:
             prompt = (
-                f"You are Moodify, a friendly AI music bot on Telegram. Use emojis.\n"
-                f"{SONG_FORMAT}\n\n"
+                "You are Moodify, a friendly AI music bot on Telegram. Use emojis. No markdown symbols like * or _.\n\n"
                 f'The user sent: "{user_input}"\n\n'
                 "Figure out what they want (mood rec, artist rec, song analysis, genre, "
                 "vibe match, or lyric identification) and respond with great music."
