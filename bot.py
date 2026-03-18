@@ -42,15 +42,17 @@ def ask_claude(prompt: str) -> str:
 # ─── Inject YouTube Music links into Claude's response ────────────────────────
 
 def inject_yt_links(text: str) -> str:
-    pattern = re.compile(
-        r'^([A-Z][^\n\-]{1,60}?)\s*-\s*([A-Z][^\n\(\[]{1,40}?)(\s*)$',
-        re.MULTILINE
-    )
+    """
+    Finds lines formatted as '🎵 Song Title | Artist Name' and appends a YouTube Music link.
+    """
+    pattern = re.compile(r'🎵\s*(.+?)\s*\|\s*(.+?)(\s*)$', re.MULTILINE)
     def replacer(match):
         title  = match.group(1).strip()
         artist = match.group(2).strip()
-        link   = yt_music_link(title, artist)
-        return f"{title} - {artist} [▶️]({link})"
+        if "▶️" in match.group(0) or "http" in match.group(0):
+            return match.group(0)
+        link = yt_music_link(title, artist)
+        return f"🎵 {title} | {artist} [▶️]({link})"
     return pattern.sub(replacer, text)
 
 # ─── Keyboards ─────────────────────────────────────────────────────────────────
@@ -293,6 +295,10 @@ async def sotd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ─── Claude prompts ────────────────────────────────────────────────────────────
 
+SONG_FORMAT_INSTRUCTION = """IMPORTANT: Every time you mention a song, format it EXACTLY like this — on its own line, with nothing before or after on that line:
+🎵 Song Title | Artist Name
+Use the pipe character | to separate song and artist. Always on its own line. No numbering, no quotes, no dashes."""
+
 def build_mood_prompt(mood: str, language: str) -> str:
     lang = (
         f"Recommend songs in {language} only."
@@ -300,31 +306,30 @@ def build_mood_prompt(mood: str, language: str) -> str:
         else "Mix languages freely."
     )
     return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-Format every song EXACTLY as one line: Song Title - Artist Name
-No numbering, no quotes, no extra brackets on the song line itself.
+{SONG_FORMAT_INSTRUCTION}
 
 The user is feeling: "{mood}"
 {lang}
 
 Give them:
 1. 🎭 Short warm empathetic response (1-2 sentences)
-2. 🎵 8 songs matching this mood — each as: Song Title - Artist Name, then one sentence on why it fits
+2. 8 songs matching this mood — each on its own line as: 🎵 Song Title | Artist Name, then one sentence on why it fits
 3. 🎤 2-3 artists to explore for this mood"""
 
 def build_artist_prompt(artist: str) -> str:
     return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-Format every song EXACTLY as one line: Song Title - Artist Name
+{SONG_FORMAT_INSTRUCTION}
 
 The user loves: "{artist}"
 
 Give them:
 1. 🎤 2-sentence description of what makes this artist special
-2. 🎵 6 similar artists — name, one sentence why, one must-listen song as Song - Artist
-3. 🔥 5 deep cuts / underrated songs by "{artist}" as Song - Artist"""
+2. 6 similar artists — name, one sentence why, then their must-listen song as: 🎵 Song Title | Artist Name
+3. 🔥 5 deep cuts / underrated songs by "{artist}" each as: 🎵 Song Title | Artist Name"""
 
 def build_song_prompt(song: str) -> str:
     return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-Format any recommended songs EXACTLY as: Song Title - Artist Name
+{SONG_FORMAT_INSTRUCTION}
 
 Analyse: "{song}"
 
@@ -332,41 +337,41 @@ Analyse: "{song}"
 2. 🎭 Mood & vibe — what emotions does it evoke
 3. 📖 Themes & meaning — what it's really about
 4. 🎸 Notable musical elements — production, instruments, techniques
-5. 🔗 6 similar songs as Song - Artist"""
+5. 🔗 6 similar songs, each as: 🎵 Song Title | Artist Name"""
 
 def build_genre_prompt(genre: str) -> str:
     return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-Format every song EXACTLY as: Song Title - Artist Name
+{SONG_FORMAT_INSTRUCTION}
 
 Explore: "{genre}"
 
 1. 🌍 Short exciting intro (3-4 sentences)
-2. 👑 5 legendary artists — each with one iconic song as Song - Artist
-3. 🔥 5 current artists — each with one hot song as Song - Artist
-4. 🎵 Starter playlist: 8 songs as Song - Artist
+2. 👑 5 legendary artists — each with one iconic song as: 🎵 Song Title | Artist Name
+3. 🔥 5 current artists — each with one hot song as: 🎵 Song Title | Artist Name
+4. Starter playlist: 8 songs each as: 🎵 Song Title | Artist Name
 5. 💡 One fun fact about this genre"""
 
 def build_vibe_prompt(vibe: str) -> str:
     return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-Format every song EXACTLY as one line: Song Title - Artist Name
+{SONG_FORMAT_INSTRUCTION}
 
 The user's vibe/scenario: "{vibe}"
 
 Give them:
 1. ✨ One sentence capturing the vibe perfectly
-2. 🎵 10 songs that perfectly soundtrack this scenario — each as Song - Artist, with one sentence on why it fits
+2. 10 songs that perfectly soundtrack this scenario — each as: 🎵 Song Title | Artist Name, with one sentence on why it fits
 3. 💿 A creative playlist name for this vibe"""
 
 def build_lyric_prompt(lyrics: str) -> str:
     return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-Format any songs EXACTLY as: Song Title - Artist Name
+{SONG_FORMAT_INSTRUCTION}
 
 The user is trying to find a song. Here's what they remember:
 "{lyrics}"
 
-1. 🎤 Your best guess — be confident if sure, give 2-3 options if unsure. Format each as Song - Artist
+1. 🎤 Your best guess — be confident if sure, give 2-3 options if unsure. Each as: 🎵 Song Title | Artist Name
 2. 📖 Brief explanation of why you think it's that song
-3. 🔗 If found — 4 similar songs as Song - Artist
+3. 🔗 4 similar songs, each as: 🎵 Song Title | Artist Name
 
 If you genuinely can't identify it, suggest they try Shazam or Google the lyrics."""
 
@@ -377,17 +382,17 @@ def build_sotd_prompt() -> str:
         "alternative", "afrobeats", "k-pop", "latin pop", "folk", "funk"
     ])
     return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis.
-Format the song EXACTLY as: Song Title - Artist Name
+{SONG_FORMAT_INSTRUCTION}
 
 Pick ONE exceptional song as today's Song of the Day. Draw from the {genre} world but feel free to surprise.
-Pick something that feels fresh — not the most obvious overplayed choice.
+Pick something fresh — not the most obvious overplayed choice.
 
 Give:
-1. 🎵 Song of the Day — just: Song Title - Artist Name
+1. Song of the Day — as: 🎵 Song Title | Artist Name
 2. 🎭 Vibe — 2 sentences on the mood and feel
-3. 📖 Why today — 1-2 sentences on why this song is worth your time right now
+3. 📖 Why today — 1-2 sentences on why this song is worth listening to right now
 4. 🎸 One thing to listen out for — a specific detail that makes it special
-5. 🔗 3 more songs in a similar vein as Song - Artist"""
+5. 🔗 3 more songs in a similar vein, each as: 🎵 Song Title | Artist Name"""
 
 # ─── Handle text messages ──────────────────────────────────────────────────────
 
