@@ -1,9 +1,8 @@
 import os
-import re
-import sqlite3
 import secrets
 import logging
 import anthropic
+import psycopg2
 from dotenv import load_dotenv
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -15,6 +14,7 @@ load_dotenv()
 
 TELEGRAM_TOKEN    = os.getenv("TELEGRAM_TOKEN")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
+DATABASE_URL      = os.getenv("DATABASE_URL")
 
 claude = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
 
@@ -24,14 +24,17 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# ─── SQLite setup ──────────────────────────────────────────────────────────────
+# ─── Supabase / Postgres setup ─────────────────────────────────────────────────
+
+def get_conn():
+    return psycopg2.connect(DATABASE_URL, sslmode="require")
 
 def init_db():
-    conn = sqlite3.connect("moodify.db")
-    conn.execute("""
+    conn = get_conn()
+    conn.cursor().execute("""
         CREATE TABLE IF NOT EXISTS compatibility_sessions (
             code TEXT PRIMARY KEY,
-            user_a_id INTEGER,
+            user_a_id BIGINT,
             user_a_name TEXT,
             user_a_artists TEXT,
             user_a_songs TEXT,
@@ -43,26 +46,34 @@ def init_db():
     conn.close()
 
 def save_session(code, user_id, name, artists, songs, genres):
-    conn = sqlite3.connect("moodify.db")
-    conn.execute(
-        "INSERT OR REPLACE INTO compatibility_sessions (code, user_a_id, user_a_name, user_a_artists, user_a_songs, user_a_genres) VALUES (?, ?, ?, ?, ?, ?)",
+    conn = get_conn()
+    conn.cursor().execute(
+        """INSERT INTO compatibility_sessions
+           (code, user_a_id, user_a_name, user_a_artists, user_a_songs, user_a_genres)
+           VALUES (%s, %s, %s, %s, %s, %s)
+           ON CONFLICT (code) DO UPDATE SET
+           user_a_id=EXCLUDED.user_a_id, user_a_name=EXCLUDED.user_a_name,
+           user_a_artists=EXCLUDED.user_a_artists, user_a_songs=EXCLUDED.user_a_songs,
+           user_a_genres=EXCLUDED.user_a_genres""",
         (code, user_id, name, artists, songs, genres)
     )
     conn.commit()
     conn.close()
 
 def get_session(code):
-    conn = sqlite3.connect("moodify.db")
-    row = conn.execute(
-        "SELECT user_a_id, user_a_name, user_a_artists, user_a_songs, user_a_genres FROM compatibility_sessions WHERE code = ?",
+    conn = get_conn()
+    cur  = conn.cursor()
+    cur.execute(
+        "SELECT user_a_id, user_a_name, user_a_artists, user_a_songs, user_a_genres FROM compatibility_sessions WHERE code = %s",
         (code,)
-    ).fetchone()
+    )
+    row = cur.fetchone()
     conn.close()
     return row
 
 def delete_session(code):
-    conn = sqlite3.connect("moodify.db")
-    conn.execute("DELETE FROM compatibility_sessions WHERE code = ?", (code,))
+    conn = get_conn()
+    conn.cursor().execute("DELETE FROM compatibility_sessions WHERE code = %s", (code,))
     conn.commit()
     conn.close()
 
