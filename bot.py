@@ -2,7 +2,7 @@ import os
 import secrets
 import logging
 import anthropic
-import psycopg2
+import pg8000.native
 from dotenv import load_dotenv
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -27,11 +27,20 @@ logger = logging.getLogger(__name__)
 # ─── Supabase / Postgres setup ─────────────────────────────────────────────────
 
 def get_conn():
-    return psycopg2.connect(DATABASE_URL, sslmode="require")
+    import urllib.parse as urlparse
+    url = urlparse.urlparse(DATABASE_URL)
+    return pg8000.native.Connection(
+        host=url.hostname,
+        port=url.port or 5432,
+        database=url.path[1:],
+        user=url.username,
+        password=url.password,
+        ssl_context=True
+    )
 
 def init_db():
     conn = get_conn()
-    conn.cursor().execute("""
+    conn.run("""
         CREATE TABLE IF NOT EXISTS compatibility_sessions (
             code TEXT PRIMARY KEY,
             user_a_id BIGINT,
@@ -42,40 +51,32 @@ def init_db():
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     """)
-    conn.commit()
-    conn.close()
 
 def save_session(code, user_id, name, artists, songs, genres):
     conn = get_conn()
-    conn.cursor().execute(
+    conn.run(
         """INSERT INTO compatibility_sessions
            (code, user_a_id, user_a_name, user_a_artists, user_a_songs, user_a_genres)
-           VALUES (%s, %s, %s, %s, %s, %s)
+           VALUES (:1, :2, :3, :4, :5, :6)
            ON CONFLICT (code) DO UPDATE SET
            user_a_id=EXCLUDED.user_a_id, user_a_name=EXCLUDED.user_a_name,
            user_a_artists=EXCLUDED.user_a_artists, user_a_songs=EXCLUDED.user_a_songs,
            user_a_genres=EXCLUDED.user_a_genres""",
-        (code, user_id, name, artists, songs, genres)
+        code, user_id, name, artists, songs, genres
     )
-    conn.commit()
-    conn.close()
 
 def get_session(code):
     conn = get_conn()
-    cur  = conn.cursor()
-    cur.execute(
+    result = conn.run(
         "SELECT user_a_id, user_a_name, user_a_artists, user_a_songs, user_a_genres FROM compatibility_sessions WHERE code = %s",
-        (code,)
+        code
     )
-    row = cur.fetchone()
-    conn.close()
-    return row
+    return result[0] if result else None
 
 def delete_session(code):
     conn = get_conn()
     conn.cursor().execute("DELETE FROM compatibility_sessions WHERE code = %s", (code,))
     conn.commit()
-    conn.close()
 
 # ─── Claude helper ─────────────────────────────────────────────────────────────
 
@@ -565,6 +566,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             songs_b    = context.user_data["compat_b_songs"]
             genres_b   = user_input
 
+            a_id = context.user_data.get("compat_a_id")
             context.user_data.clear()
             delete_session(code)
 
@@ -576,7 +578,6 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await send_response(update, response, reply_markup=main_menu_keyboard())
 
             # Also notify Person A with the result
-            a_id = context.user_data.get("compat_a_id")
             if a_id:
                 try:
                     await context.bot.send_message(
