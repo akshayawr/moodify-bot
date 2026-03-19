@@ -2,7 +2,8 @@ import os
 import secrets
 import logging
 import anthropic
-import psycopg2
+import pg8000.native
+import urllib.parse as urlparse
 from dotenv import load_dotenv
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -24,15 +25,22 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# ─── Supabase / Postgres setup ─────────────────────────────────────────────────
+# ─── Database (pg8000 + Supabase) ─────────────────────────────────────────────
 
 def get_conn():
-    return psycopg2.connect(DATABASE_URL, sslmode="require")
+    url = urlparse.urlparse(DATABASE_URL)
+    return pg8000.native.Connection(
+        host=url.hostname,
+        port=url.port or 5432,
+        database=url.path[1:],
+        user=url.username,
+        password=url.password,
+        ssl_context=True
+    )
 
 def init_db():
     conn = get_conn()
-    cur  = conn.cursor()
-    cur.execute("""
+    conn.run("""
         CREATE TABLE IF NOT EXISTS compatibility_sessions (
             code TEXT PRIMARY KEY,
             user_a_id BIGINT,
@@ -43,43 +51,37 @@ def init_db():
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     """)
-    conn.commit()
     conn.close()
 
 def save_session(code, user_id, name, artists, songs, genres):
     conn = get_conn()
-    cur  = conn.cursor()
-    cur.execute(
+    conn.run(
         """INSERT INTO compatibility_sessions
            (code, user_a_id, user_a_name, user_a_artists, user_a_songs, user_a_genres)
-           VALUES (%s, %s, %s, %s, %s, %s)
+           VALUES (:code, :uid, :name, :artists, :songs, :genres)
            ON CONFLICT (code) DO UPDATE SET
            user_a_id=EXCLUDED.user_a_id,
            user_a_name=EXCLUDED.user_a_name,
            user_a_artists=EXCLUDED.user_a_artists,
            user_a_songs=EXCLUDED.user_a_songs,
            user_a_genres=EXCLUDED.user_a_genres""",
-        (code, user_id, name, artists, songs, genres)
+        code=code, uid=user_id, name=name,
+        artists=artists, songs=songs, genres=genres
     )
-    conn.commit()
     conn.close()
 
 def get_session(code):
     conn = get_conn()
-    cur  = conn.cursor()
-    cur.execute(
-        "SELECT user_a_id, user_a_name, user_a_artists, user_a_songs, user_a_genres FROM compatibility_sessions WHERE code = %s",
-        (code,)
+    rows = conn.run(
+        "SELECT user_a_id, user_a_name, user_a_artists, user_a_songs, user_a_genres FROM compatibility_sessions WHERE code = :code",
+        code=code
     )
-    row = cur.fetchone()
     conn.close()
-    return row
+    return rows[0] if rows else None
 
 def delete_session(code):
     conn = get_conn()
-    cur  = conn.cursor()
-    cur.execute("DELETE FROM compatibility_sessions WHERE code = %s", (code,))
-    conn.commit()
+    conn.run("DELETE FROM compatibility_sessions WHERE code = :code", code=code)
     conn.close()
 
 # ─── Claude helper ─────────────────────────────────────────────────────────────
@@ -184,12 +186,12 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     menu_config = {
-        "menu_mood":   {"mode": "mood_waiting_mood", "text": "🎭 *Mood-based recommendations*\n\nHow are you feeling right now?\n\n_Examples: happy, sad, stressed, heartbroken, pumped up, can't sleep..._"},
-        "menu_artist": {"mode": "artist",            "text": "🎤 *Artist-based recommendations*\n\nWhich artist do you love?\n\n_Examples: Drake, Taylor Swift, BTS, Bad Bunny, Tame Impala..._"},
-        "menu_song":   {"mode": "song",              "text": "🎵 *Song analysis*\n\nWhich song do you want me to analyse?\n\n_Type the song name and artist, e.g. 'Blinding Lights by The Weeknd'_"},
-        "menu_genre":  {"mode": "genre",             "text": "🌍 *Genre/Country explorer*\n\nWhat genre or country do you want to explore?\n\n_Examples: K-pop, Afrobeats, Brazilian funk, Jazz, Tamil pop..._"},
-        "menu_vibe":   {"mode": "vibe",              "text": "✨ *Vibe Check*\n\nDescribe any scenario, setting, or feeling.\n\n_Examples: late night drive, gym session, rainy Sunday, crying in the shower, studying at 2am..._"},
-        "menu_lyric":  {"mode": "lyric",             "text": "🔍 *Lyric Finder*\n\nType any lyrics you remember — even just a rough idea.\n\n_Examples: 'something about dancing in the rain and letting go'_"},
+        "menu_mood":   {"mode": "mood_waiting_mood", "text": "🎭 *Mood-based recommendations*\n\nHow are you feeling right now?\n\n_Examples: happy, sad, stressed, heartbroken, pumped up..._"},
+        "menu_artist": {"mode": "artist",            "text": "🎤 *Artist-based recommendations*\n\nWhich artist do you love?\n\n_Examples: Drake, Taylor Swift, BTS, Bad Bunny..._"},
+        "menu_song":   {"mode": "song",              "text": "🎵 *Song analysis*\n\nWhich song do you want me to analyse?\n\n_e.g. 'Blinding Lights by The Weeknd'_"},
+        "menu_genre":  {"mode": "genre",             "text": "🌍 *Genre/Country explorer*\n\nWhat genre or country do you want to explore?\n\n_Examples: K-pop, Afrobeats, Jazz, Tamil pop..._"},
+        "menu_vibe":   {"mode": "vibe",              "text": "✨ *Vibe Check*\n\nDescribe any scenario or feeling.\n\n_Examples: late night drive, gym, rainy Sunday, crying in the shower..._"},
+        "menu_lyric":  {"mode": "lyric",             "text": "🔍 *Lyric Finder*\n\nType any lyrics you remember — even just a rough idea.\n\n_e.g. 'something about dancing in the rain'_"},
         "menu_compat": {"mode": "compat_start",      "text": "🎯 *Music Compatibility*\n\nFind out how compatible your music taste is with a friend!\n\nType *new* to start, or enter your friend's code to join."},
     }
 
@@ -215,12 +217,12 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def mood_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     context.user_data["mode"] = "mood_waiting_mood"
-    await update.message.reply_text("🎭 How are you feeling right now?\n\n_Examples: happy, sad, stressed, heartbroken, pumped up..._", parse_mode="Markdown")
+    await update.message.reply_text("🎭 How are you feeling right now?\n\n_Examples: happy, sad, stressed, heartbroken..._", parse_mode="Markdown")
 
 async def artist_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     context.user_data["mode"] = "artist"
-    await update.message.reply_text("🎤 Which artist do you love?\n\n_Examples: Drake, Taylor Swift, BTS, Bad Bunny..._", parse_mode="Markdown")
+    await update.message.reply_text("🎤 Which artist do you love?\n\n_Examples: Drake, Taylor Swift, BTS..._", parse_mode="Markdown")
 
 async def song_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
@@ -235,12 +237,12 @@ async def genre_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def vibe_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     context.user_data["mode"] = "vibe"
-    await update.message.reply_text("✨ *Vibe Check*\n\nDescribe any scenario or setting:\n\n_Examples: late night drive, gym, rainy Sunday, studying at 2am..._", parse_mode="Markdown")
+    await update.message.reply_text("✨ *Vibe Check*\n\nDescribe any scenario or setting:\n\n_Examples: late night drive, gym, rainy Sunday..._", parse_mode="Markdown")
 
 async def lyric_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     context.user_data["mode"] = "lyric"
-    await update.message.reply_text("🔍 *Lyric Finder*\n\nPaste any lyrics you remember — even a rough idea works!", parse_mode="Markdown")
+    await update.message.reply_text("🔍 *Lyric Finder*\n\nPaste any lyrics you remember!", parse_mode="Markdown")
 
 async def sotd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
@@ -257,7 +259,7 @@ async def compatibility_command(update: Update, context: ContextTypes.DEFAULT_TY
     context.user_data.clear()
     context.user_data["mode"] = "compat_start"
     await update.message.reply_text(
-        "🎯 *Music Compatibility*\n\nFind out how compatible your music taste is with a friend!\n\nType *new* to start, or enter your friend's code to join.",
+        "🎯 *Music Compatibility*\n\nType *new* to start, or enter your friend's code to join.",
         parse_mode="Markdown"
     )
 
@@ -265,7 +267,7 @@ async def compatibility_command(update: Update, context: ContextTypes.DEFAULT_TY
 
 def build_mood_prompt(mood: str, language: str) -> str:
     lang = f"Recommend songs in {language} only." if language.lower() not in ("any", "all", "no preference") else "Mix languages freely."
-    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis. Keep responses clean and readable.
+    return f"""You are Moodify, a friendly AI music bot on Telegram. Use emojis. Keep responses clean.
 
 The user is feeling: "{mood}"
 {lang}
@@ -414,7 +416,6 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
             prompt = build_lyric_prompt(user_input)
 
-        # ── Compatibility flow ─────────────────────────────────────────────────
         elif mode == "compat_start":
             if user_input.lower() == "new":
                 code = "MOODIFY-" + secrets.token_hex(3).upper()
@@ -445,13 +446,13 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif mode == "compat_a_artists":
             context.user_data["compat_artists"] = user_input
             context.user_data["mode"] = "compat_a_songs"
-            await update.message.reply_text("🎵 Nice! Now drop 3 songs you're obsessed with right now:")
+            await update.message.reply_text("🎵 Nice! Now drop 3 songs you're obsessed with:")
             return
 
         elif mode == "compat_a_songs":
             context.user_data["compat_songs"] = user_input
             context.user_data["mode"] = "compat_a_genres"
-            await update.message.reply_text("🌍 Last one — what genres do you love? (e.g. R&B, indie, hip-hop, k-pop...)")
+            await update.message.reply_text("🌍 Last one — what genres do you love? (e.g. R&B, indie, hip-hop...)")
             return
 
         elif mode == "compat_a_genres":
@@ -470,13 +471,13 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif mode == "compat_b_artists":
             context.user_data["compat_b_artists"] = user_input
             context.user_data["mode"] = "compat_b_songs"
-            await update.message.reply_text("🎵 Nice! Now drop 3 songs you're obsessed with right now:")
+            await update.message.reply_text("🎵 Nice! Now drop 3 songs you're obsessed with:")
             return
 
         elif mode == "compat_b_songs":
             context.user_data["compat_b_songs"] = user_input
             context.user_data["mode"] = "compat_b_genres"
-            await update.message.reply_text("🌍 Last one — what genres do you love? (e.g. R&B, indie, hip-hop, k-pop...)")
+            await update.message.reply_text("🌍 Last one — what genres do you love? (e.g. R&B, indie, hip-hop...)")
             return
 
         elif mode == "compat_b_genres":
@@ -516,7 +517,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             prompt = (
                 "You are Moodify, a friendly AI music bot on Telegram. Use emojis.\n\n"
                 f'The user sent: "{user_input}"\n\n'
-                "Figure out what they want (mood rec, artist rec, song analysis, genre, vibe match, or lyric identification) and respond with great music."
+                "Figure out what they want and respond with great music recommendations."
             )
 
         response = ask_claude(prompt)
