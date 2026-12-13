@@ -1,0 +1,67 @@
+{
+  "Late night drive": [
+    {"id": 1442447970, "title": "Nightcall", "artist": "Kavinsky", "note": "Neon synths and a slow pulse for empty roads."},
+    {"id": 1674217008, "title": "Midnight City", "artist": "M83", "note": "Glowing synths, and that saxophone at the end."},
+    {"id": 1176303886, "title": "After Dark", "artist": "Mr.Kitty", "note": "Hazy synthwave for 2am streetlights."},
+    {"id": 1499378607, "title": "Blinding Lights", "artist": "The Weeknd", "note": "Eighties chrome at full speed."},
+    {"id": 997914096, "title": "Space Song", "artist": "Beach House", "note": "Like floating home with the windows down."},
+    {"id": 617154362, "title": "Instant Crush", "artist": "Daft Punk", "note": "Wistful robots and one perfect guitar line."}
+  ],
+  "K-pop": [
+    {"id": 1657231962, "title": "Ditto", "artist": "NewJeans", "note": "Soft, nostalgic and gone too soon."},
+    {"id": 1616804152, "title": "LOVE DIVE", "artist": "IVE", "note": "Sleek, dramatic, impossible to shake off."},
+    {"id": 1596532400, "title": "Dynamite", "artist": "BTS", "note": "Pure disco sunshine."},
+    {"id": 1533894669, "title": "How You Like That", "artist": "BLACKPINK", "note": "Swagger first, questions later."},
+    {"id": 1608251966, "title": "God's Menu", "artist": "Stray Kids", "note": "Kitchen chaos you can dance to."},
+    {"id": 1491888506, "title": "Psycho", "artist": "Red Velvet", "note": "Velvety harmonies with a dark side."},
+    {"id": 854911644, "title": "Gee", "artist": "Girls' Generation", "note": "The bubblegum classic that started obsessions."},
+    {"id": 1692686518, "title": "Super Shy", "artist": "NewJeans", "note": "Breezy and light on its feet."}
+  ],
+  "Tamil hits": [
+    {"id": 480976479, "title": "Why This Kolaveri Di", "artist": "Anirudh Ravichander", "note": "The heartbreak joke the whole world sang."},
+    {"id": 1502254713, "title": "Vaathi Coming", "artist": "Anirudh Ravichander", "note": "Shoulders will move. No choice."},
+    {"id": 1702730486, "title": "Rowdy Baby", "artist": "Dhanush", "note": "Cheeky, bouncy and built for dancing."},
+    {"id": 1706006701, "title": "Munbe Vaa", "artist": "A.R. Rahman", "note": "Rahman and Shreya Ghoshal at their most tender."},
+    {"id": 1564309757, "title": "Vaseegara", "artist": "Bombay Jayashri", "note": "Silk in song form."},
+    {"id": 1749347867, "title": "Enjoy Enjaami", "artist": "Dhee", "note": "Folk roots with a hypnotic modern beat."},
+    {"id": 293940095, "title": "Nenjukkul Peidhidum", "artist": "Harris Jayaraj", "note": "Rain, a guitar and a huge crush."},
+    {"id": 1609971105, "title": "Arabic Kuthu", "artist": "Anirudh Ravichander", "note": "Maximum energy, zero chill."}
+  ],
+  "Main character energy": [
+    {"id": 1538003843, "title": "Levitating", "artist": "Dua Lipa", "note": "Walk in like the party waited for you."},
+    {"id": 1657869393, "title": "Kill Bill", "artist": "SZA", "note": "Sweet melody, unhinged plot."},
+    {"id": 1560735856, "title": "good 4 u", "artist": "Olivia Rodrigo", "note": "For slamming doors beautifully."},
+    {"id": 1468058171, "title": "Cruel Summer", "artist": "Taylor Swift", "note": "That bridge was made for shouting."},
+    {"id": 1445668114, "title": "Feeling Good", "artist": "Nina Simone", "note": "The entrance music to end all entrances."},
+    {"id": 1440792333, "title": "Dog Days Are Over", "artist": "Florence + The Machine", "note": "For running toward something."},
+    {"id": 1752214923, "title": "Espresso", "artist": "Sabrina Carpenter", "note": "Smug in the best way."},
+    {"id": 430514893, "title": "Unwritten", "artist": "Natasha Bedingfield", "note": "Opening credits of your best era."}
+  ],
+  "Heartbreak": [
+    {"id": 1544491998, "title": "Someone Like You", "artist": "Adele", "note": "One piano, no survivors."},
+    {"id": 1560735480, "title": "drivers license", "artist": "Olivia Rodrigo", "note": "For passing their street on purpose."},
+    {"id": 1429663167, "title": "Liability", "artist": "Lorde", "note": "For the walk home alone."},
+    {"id": 721215979, "title": "I Can't Make You Love Me", "artist": "Bonnie Raitt", "note": "The quietest way a heart can break."},
+    {"id": 6836234740, "title": "Glimpse of Us", "artist": "Joji", "note": "Missing someone while holding someone else."},
+    {"id": 1442949238, "title": "Dancing On My Own", "artist": "Robyn", "note": "Crying, but on the dance floor."},
+    {"id": 610187010, "title": "All I Want", "artist": "Kodaline", "note": "Slow build, full collapse."}
+  ],
+  "Gym": [
+    {"id": 1440821843, "title": "Till I Collapse", "artist": "Eminem", "note": "One more set. He insists."},
+    {"id": 1443160563, "title": "POWER", "artist": "Kanye West", "note": "Walk up to the bar like this."},
+    {"id": 1442846328, "title": "Stronger", "artist": "Kanye West", "note": "Says it right in the title."},
+    {"id": 1538003644, "title": "Physical", "artist": "Dua Lipa", "note": "Cardio in a neon leotard."},
+    {"id": 1440882165, "title": "HUMBLE.", "artist": "Kendrick Lamar", "note": "A piano riff that hits like a deadlift."},
+    {"id": 560097694, "title": "Can't Hold Us", "artist": "Macklemore & Ryan Lewis", "note": "A sprint finish in song form."},
+    {"id": 693226464, "title": "Titanium", "artist": "David Guetta", "note": "Built for the last thirty seconds."}
+  ],
+  "Chill study": [
+    {"id": 1078923526, "title": "Feather", "artist": "Nujabes", "note": "Jazz loops that keep your pen moving."},
+    {"id": 1435258133, "title": "Coffee", "artist": "beabadoobee", "note": "Soft enough to think over."},
+    {"id": 1111535562, "title": "Sunset Lover", "artist": "Petit Biscuit", "note": "Warm and wordless, mostly."},
+    {"id": 609187708, "title": "Bloom", "artist": "The Paper Kites", "note": "Quiet guitars for a quiet desk."},
+    {"id": 724884380, "title": "Put Your Records On", "artist": "Corinne Bailey Rae", "note": "Sunday morning in song form."},
+    {"id": 1850810463, "title": "Intro", "artist": "The xx", "note": "Two minutes of pure focus."},
+    {"id": 1799080776, "title": "Best Part", "artist": "Daniel Caesar", "note": "Gentle company for long chapters."}
+  ]
+}

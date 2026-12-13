@@ -5,25 +5,37 @@ import hmac
 import html
 import json
 import os
+import random
+import re
 import sys
 import time
+from collections import Counter
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qsl
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
+import anthropic
 from telegram import Bot, LinkPreviewOptions
 
 import bot
+
+# Made by build_library.py. Every song comes with its preview and cover, so the app
+# never has to search Apple while someone is swiping.
+with open(os.path.join(ROOT, "library", "songs.json"), encoding="utf-8") as file:
+    LIBRARY = json.load(file)
 
 MAX_BODY = 50_000
 MAX_AGE = 24 * 60 * 60  # seconds a Telegram login stays valid
 
 SYSTEM_PROMPT = """You are Moodify, a music bot with sharp taste. You run an app where people swipe right on songs they like and left on ones they don't.
-Only use real, released songs. If you aren't sure a song exists or who it's by, choose a different one.
 Write like a friend with great taste: specific, warm, no hype words, no emojis."""
 
-DECK_SCHEMA = bot.json_object({"songs": {"type": "array", "items": bot.SONG_SCHEMA}})
+DECK_SCHEMA = bot.json_object({"songs": {"type": "array", "items": bot.json_object({
+    "number": {"type": "integer"},
+    "note": {"type": "string"},
+})}})
 TASTE_SCHEMA = bot.json_object({
     "name": {"type": "string"},
     "description": {"type": "string"},
@@ -57,9 +69,62 @@ def listing(songs: list) -> str:
     return "\n".join(f"- {song['title']} by {song['artist']}" for song in songs) or "(none yet)"
 
 
-async def make_deck(data: dict) -> dict:
-    vibe = str(data.get("vibe") or "").strip()[:200] or "Surprise me"
-    prompt = f"""Pick the next 8 songs for this person to swipe on.
+MOOD_GENRES = {
+    "k-pop": ["K-Pop"],
+    "tamil hits": ["Tamil"],
+    "late night drive": ["Electronic", "Alternative", "R&B/Soul", "Dance"],
+    "gym": ["Hip-Hop/Rap", "Dance", "Rock", "Electronic"],
+    "heartbreak": ["R&B/Soul", "Singer/Songwriter", "Pop", "Alternative"],
+    "chill study": ["R&B/Soul", "Alternative", "Jazz", "Singer/Songwriter", "Electronic"],
+}
+
+
+def words(text: str) -> set:
+    return set(re.findall(r"\w{3,}", text.lower())) - {"the", "and", "for", "with", "songs", "music", "hits"}
+
+
+def shortlist(data: dict, vibe: str, size: int = 100) -> list:
+    """Narrow the library to songs worth showing Claude, so it answers quickly and cheaply."""
+    liked = clean_songs(data.get("liked"), 60)
+    passed = clean_songs(data.get("passed"), 60)
+    had = {int(i) for i in list(data.get("had") or [])[:2000]}
+    had_titles = {song["title"].lower() for song in liked + passed}
+
+    facts = {(song["title"], song["artist"]): song["genre"] for song in LIBRARY}
+    likes = Counter(facts.get((s["title"], s["artist"])) for s in liked)
+    passes = Counter(facts.get((s["title"], s["artist"])) for s in passed)
+    liked_artists = {song["artist"] for song in liked}
+    mood_genres = [genre.lower() for genre in MOOD_GENRES.get(vibe.lower(), [])]
+    mood_words = words(vibe)
+
+    def score(song):
+        genre = song["genre"]
+        taste = (likes[genre] - passes[genre]) / (likes[genre] + passes[genre] + 2)
+        return (
+            (4 if genre.lower() in mood_genres else 0)
+            + (6 if mood_words & words(f"{genre} {song['artist']}") else 0)
+            + 2 * taste
+            + (1 if song["artist"] in liked_artists else 0)
+            + random.random() * 3  # so it isn't the same list every time
+        )
+
+    fresh = [s for s in LIBRARY if s["id"] not in had and s["title"].lower() not in had_titles]
+    fresh.sort(key=score, reverse=True)
+    best, rest = fresh[:size * 3 // 4], fresh[size * 3 // 4:]
+    return best + random.sample(rest, min(len(rest), size - len(best)))
+
+
+def deck_prompt(data: dict, vibe: str, choices: list) -> str:
+    def short(text):  # drop "(feat. ...)" and long artist lists to save tokens
+        return re.sub(r"\s*[(\[].*?[)\]]", "", text)[:40] or text[:40]
+
+    options = "\n".join(
+        f"{i}. {short(s['title'])} by {short(s['artist'])} ({s['genre']}, {s['year']})"
+        for i, s in enumerate(choices, 1)
+    )
+    return f"""Pick the next 10 songs for this person to swipe on, choosing only from this numbered list:
+
+{options}
 
 What they're in the mood for: "{vibe}"
 
@@ -69,13 +134,48 @@ Liked:
 Passed on:
 {listing(clean_songs(data.get("passed"), 40))}
 
-Already shown, never repeat these:
-{listing(clean_songs(data.get("seen"), 100))}
+The mood comes first: only pick songs that really suit it. Within that, work out what the liked songs share that the passed ones don't (sound, era, language, energy) and lean into it. Make 8 of them close fits and 2 of them songs that stretch their taste. Use 10 different artists and put the best pick first.
+number: the song's number in the list.
+note: at most 12 words on why this song is for them. Mention a song they liked when there's a real connection. Don't say a pick is a stretch."""
 
-Work out what the liked songs share that the passed ones don't (sound, era, language, energy) and lean into it, while staying true to the mood. Make 6 of them close fits and 2 of them wildcards that stretch their taste. Use 8 different artists.
-title and artist: exactly as listed on Apple Music, with nothing added.
-note: at most 12 words on why this song is for them. Mention a song they liked when there's a real connection. Don't label wildcards as wildcards."""
-    return await bot.ask_claude_json(SYSTEM_PROMPT, prompt, DECK_SCHEMA)
+
+def stream_deck(data: dict):
+    """Yield each song as soon as Claude has picked it, so the first one shows quickly."""
+    vibe = str(data.get("vibe") or "").strip()[:200] or "Surprise me"
+    choices = shortlist(data, vibe)
+    used = set()
+    decoder = json.JSONDecoder()
+    text, position = "", None
+    with anthropic.Anthropic(api_key=bot.ANTHROPIC_API_KEY) as claude:
+        with claude.messages.stream(
+            model=bot.MODEL,
+            max_tokens=4000,
+            system=SYSTEM_PROMPT,
+            thinking={"type": "between_tools"},  # no thinking up front: speed matters here
+            output_config={
+                "effort": "low",
+                "format": {"type": "json_schema", "schema": DECK_SCHEMA},
+            },
+            messages=[{"role": "user", "content": deck_prompt(data, vibe, choices)}],
+        ) as stream:
+            for piece in stream.text_stream:
+                text += piece
+                if position is None:
+                    if "[" not in text:
+                        continue
+                    position = text.index("[") + 1
+                while True:
+                    start = text.find("{", position)
+                    if start < 0:
+                        break
+                    try:
+                        pick, position = decoder.raw_decode(text, start)
+                    except ValueError:
+                        break  # this song isn't finished yet
+                    number = pick["number"]
+                    if 1 <= number <= len(choices) and number not in used:
+                        used.add(number)
+                        yield {**choices[number - 1], "note": pick["note"]}
 
 
 async def make_taste(data: dict, user: dict) -> dict:
@@ -126,12 +226,27 @@ class handler(BaseHTTPRequestHandler):
             return self.respond(400, {"error": "bad request"})
         if not user:
             return self.respond(401, {"error": "open this from Telegram"})
+        started = False
         try:
-            work = make_taste(data, user) if data.get("action") == "taste" else make_deck(data)
-            self.respond(200, asyncio.run(work))
+            if data.get("action") == "taste":
+                return self.respond(200, asyncio.run(make_taste(data, user)))
+            for song in stream_deck(data):  # one song per line
+                if not started:
+                    started = True
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson")
+                    self.send_header("Cache-Control", "no-store, no-transform")
+                    self.end_headers()
+                self.wfile.write(json.dumps(song).encode() + b"\n")
+                self.wfile.flush()
+            if not started:
+                raise RuntimeError("Claude returned no songs")
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the app was closed
         except Exception:
             bot.logger.exception("Swipe request failed")
-            self.respond(500, {"error": "something went wrong"})
+            if not started:
+                self.respond(500, {"error": "something went wrong"})
 
     def respond(self, status: int, body: dict):
         self.send_response(status)

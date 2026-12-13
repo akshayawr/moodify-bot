@@ -20,6 +20,7 @@ load_dotenv()
 
 TELEGRAM_TOKEN    = os.getenv("TELEGRAM_TOKEN")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
+MODEL             = "claude-sonnet-5-5"
 
 # Vercel sets this variable to the project's live domain
 SWIPE_URL = f"https://{os.getenv('VERCEL_PROJECT_PRODUCTION_URL') or 'moodify-bot.vercel.app'}/swipe/"
@@ -66,7 +67,7 @@ async def ask_claude_json(system: str, prompt: str, schema: dict) -> dict:
     # One client per call: on Vercel each request runs in its own event loop
     async with anthropic.AsyncAnthropic(api_key=ANTHROPIC_API_KEY) as claude:
         message = await claude.messages.create(
-            model="claude-sonnet-5-5",
+            model=MODEL,
             max_tokens=8000,  # includes thinking tokens
             system=system,
             output_config={

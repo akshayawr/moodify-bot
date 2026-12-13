@@ -7,7 +7,6 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preconnect" href="https://itunes.apple.com" crossorigin>
 <link rel="preconnect" href="https://audio-ssl.itunes.apple.com">
 <link rel="preconnect" href="https://is1-ssl.mzstatic.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap">
@@ -150,14 +149,13 @@ const BADGE = 'https://toolbox.marketingtools.apple.com/api/v2/badges/listen-on-
 
 // Liked and passed songs stay on this phone, so the next visit starts smarter
 const memory = (() => { try { return JSON.parse(localStorage.moodify) } catch {} })() || { liked: [], passed: [] }
-const remember = () => { try { localStorage.moodify = JSON.stringify({ liked: memory.liked.slice(-60), passed: memory.passed.slice(-60) }) } catch {} }
+memory.ready ||= {}  // songs found for each mood but not swiped yet
+const remember = () => { try { localStorage.moodify = JSON.stringify({ liked: memory.liked.slice(-200), passed: memory.passed.slice(-200), ready: memory.ready }) } catch {} }
 
 let vibe = VIBES[0]
-let queue = []       // songs from Claude, not looked up yet
-let cards = []       // songs found on Apple Music, ready to show
-let seen = []
+let cards = []       // songs ready to show
 let round = 0        // goes up when the mood changes, so late replies are ignored
-let loading = false, looking = 0, emptyDecks = 0
+let loading = false, emptyDecks = 0
 let current = null
 
 // Two players: one plays while the other gets the next song ready
@@ -180,10 +178,10 @@ const brief = list => list.map(({ title, artist }) => ({ title, artist }))
 async function api(body) {
   const response = await fetch('/api/swipe', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ initData: tg?.initData || '', liked: brief(memory.liked.slice(-40)), passed: brief(memory.passed.slice(-40)), ...body }),
+    body: JSON.stringify({ initData: tg?.initData || '', liked: brief(memory.liked.slice(-60)), passed: brief(memory.passed.slice(-60)), ...body }),
   })
   if (!response.ok) throw Object.assign(new Error('request failed'), { status: response.status })
-  return response.json()
+  return response
 }
 
 /* ---- Finding songs ---- */
@@ -200,66 +198,17 @@ function alike(a, b) {
 }
 const names = artist => artist.split(/,|&|\bfeat\.?|\bft\.?|\bx\b|\band\b|\//i).map(plain).filter(n => n.length > 1)
 const sameArtist = (a, b) => names(a).some(x => names(b).some(y => x === y || alike(x, y) > .7)) || alike(plain(a), plain(b)) > .7
-const VARIANT = /\b(live|remix|lofi|lo-fi|flip|acoustic|demo|sped up|slowed|mixed|edit|unplugged|reprise|version)\b/i
-const REMAKE = /karaoke|tribute|cover version|made famous|originally performed|instrumental|lullaby|8d/i
 
-// Apple limits searches per internet connection, which crowded Wi-Fi can use up.
-// When that happens, ask through our own server for a while instead.
-let appleBusyUntil = 0
-async function apple(path, params) {
-  const query = `/${path}?` + new URLSearchParams(params)
-  const routes = Date.now() < appleBusyUntil ? ['/itunes'] : ['https://itunes.apple.com', '/itunes']
-  for (const route of routes) {
-    try {
-      const response = await fetch(route + query, { signal: AbortSignal.timeout(5000) })
-      if (response.ok) return (await response.json()).results
-    } catch {}
-    if (route !== '/itunes') appleBusyUntil = Date.now() + 60000
-  }
-  return null
-}
-const asCard = (track, note) => ({
-  title: track.trackName, artist: track.artistName, note,
-  preview: track.previewUrl, link: track.trackViewUrl,
-  thumb: track.artworkUrl100, art: track.artworkUrl100.replace('100x100bb', '600x600bb'),
-})
-// Returns a card, undefined if Apple doesn't have the song, or null if Apple didn't answer
-async function find(song) {
-  const home = /-([A-Z]{2})$/.exec(navigator.language)?.[1] || 'US'
-  const title = plain(song.title)
-  for (const country of new Set([home, 'US', 'IN'])) {
-    const results = await apple('search', {
-      term: `${song.title.replace(/\(.*?\)/g, '')} ${song.artist}`, country, media: 'music', entity: 'song', limit: 15,
-    })
-    if (!results) return null
-    const match = results
-      .filter(r => r.previewUrl && r.artworkUrl100 && sameArtist(r.artistName, song.artist))
-      .filter(r => !REMAKE.test(`${r.trackName} ${r.collectionName}`) || REMAKE.test(song.title))
-      .map(r => ({ r, score: alike(plain(r.trackName), title) }))
-      .filter(m => m.score > .65)
-      // Prefer the original recording unless another version was asked for
-      .map(m => VARIANT.test(`${m.r.trackName} ${m.r.collectionName}`) && !VARIANT.test(song.title) ? { ...m, score: m.score - .3 } : m)
-      .sort((a, b) => b.score - a.score)[0]?.r
-    if (match) return asCard(match, song.note)
-  }
-}
+// Artists are credited differently in different places, so compare them loosely
+const sameSong = (a, b) => plain(a.title) === plain(b.title) && sameArtist(a.artist, b.artist)
+const swiped = song => memory.liked.some(s => sameSong(s, song)) || memory.passed.some(s => sameSong(s, song))
+const onDeck = song => [current, ...cards].some(s => s && sameSong(s, song))
 
-const known = () => new Set([...seen, ...memory.liked, ...memory.passed].map(s => plain(s.title) + plain(s.artist)))
-
-// Hand-picked first songs, fetched in one request, so nobody waits for Claude at the start
-async function loadStarters() {
-  const mine = round, skip = known()
+// Hand-picked first songs come with the page, so nobody waits at the start
+function loadStarters() {
   const pool = STARTERS[vibe] || (vibe === VIBES[0] ? Object.values(STARTERS).flat() : [])
-  const picks = pool.filter(([, title, artist]) => !skip.has(plain(title) + plain(artist)))
-    .map(pick => [Math.random(), pick]).sort((a, b) => a[0] - b[0]).slice(0, 5).map(([, pick]) => pick)
-  if (!picks.length) return
-  seen.push(...picks.map(([, title, artist]) => ({ title, artist })))
-  const tracks = await apple('lookup', { id: picks.map(([id]) => id).join(), country: 'US' })
-  if (mine !== round || !tracks) return
-  for (const [id, , , note] of picks) {
-    const track = tracks.find(t => t.trackId === id)
-    if (track?.previewUrl) add(asCard(track, note))
-  }
+  pool.filter(song => !swiped(song)).map(song => [Math.random(), song]).sort((a, b) => a[0] - b[0])
+    .slice(0, 6).forEach(([, song]) => add(song))
 }
 
 async function loadDeck() {
@@ -267,13 +216,21 @@ async function loadDeck() {
   loading = true
   const mine = round
   try {
-    const { songs } = await api({ action: 'deck', vibe, seen: seen.slice(-100) })
-    if (mine !== round) return
-    const skip = known()
-    const fresh = songs.filter(s => !skip.has(plain(s.title) + plain(s.artist)))
-    seen.push(...brief(fresh))
-    queue.push(...fresh)
-    emptyDecks = fresh.length ? emptyDecks : emptyDecks + 1
+    const response = await api({
+      action: 'deck', vibe,
+      had: [current, ...cards, ...memory.liked, ...memory.passed].map(s => s?.id).filter(Boolean),
+    })
+    const reader = response.body.getReader(), decoder = new TextDecoder()
+    let text = '', fresh = 0
+    while (true) {  // songs arrive one per line, while Claude is still writing
+      const { done, value } = await reader.read()
+      if (mine !== round) { reader.cancel(); return }
+      if (done) break
+      const lines = (text += decoder.decode(value, { stream: true })).split('\n')
+      text = lines.pop()
+      for (const line of lines.filter(Boolean)) if (add(JSON.parse(line))) fresh++
+    }
+    emptyDecks = fresh ? 0 : emptyDecks + 1
   } catch (error) {
     if (mine === round) fail(error.status === 401 ? 'Open this from the Moodify bot on Telegram to start swiping.' : "Couldn't reach the music brain.", error.status !== 401)
     emptyDecks = 99
@@ -282,30 +239,25 @@ async function loadDeck() {
     if (mine !== round || emptyDecks < 3) fill()
   }
 }
-function add(card) {
-  cards.push(card)
+function save() {
+  memory.ready[vibe] = [current, ...cards].filter(Boolean).slice(0, 10).map(({ node, ...song }) => song)
+  const moods = Object.keys(memory.ready)
+  if (moods.length > 12) delete memory.ready[moods.find(m => m !== vibe)]
+  remember()
+}
+function add(song) {
+  if (swiped(song) || onDeck(song)) return false
+  cards.push({ ...song, art: song.thumb.replace('100x100bb', '600x600bb') })
   if (!current) show()
   else if (cards.length === 1) peek()
+  save()
+  return true
 }
+// Ask Claude for more before the pile runs out
 function fill() {
-  // Look up a few songs at once and keep a handful ready
-  while (looking < 3 && queue.length && cards.length + looking < 6) lookUp(queue.shift())
-  if (cards.length + queue.length + looking < 7 && !loading) {
-    if (emptyDecks < 3) loadDeck()
-    else if (!current && !looking && emptyDecks < 99) fail("Ran out of songs for this mood. Try another one?", false)
-  }
-}
-async function lookUp(song) {
-  const mine = round
-  looking++
-  const card = await find(song)
-  if (card === null) await new Promise(done => setTimeout(done, 3000))
-  looking--
-  if (mine === round) {
-    if (card) add(card)
-    else if (card === null && (song.tries = (song.tries || 0) + 1) < 4) queue.push(song)
-  }
-  fill()
+  if (cards.length >= 8 || loading) return
+  if (emptyDecks < 3) loadDeck()
+  else if (!current && emptyDecks < 99) fail('Ran out of songs for this mood. Try another one?', false)
 }
 function fail(message, canRetry) {
   if (current) return
@@ -382,9 +334,9 @@ function swipe(love) {
   if (!current) return
   buzz(love ? 'medium' : 'light')
   const song = current, node = song.node
-  const { title, artist, link, art } = song
-  memory[love ? 'liked' : 'passed'].push({ title, artist, link, art })
-  remember(); count()
+  const { id, title, artist, link, art } = song
+  memory[love ? 'liked' : 'passed'].push({ id, title, artist, link, art })
+  count()
   node.classList.remove('settle'); node.classList.add('fling')
   node.offsetWidth
   tilt(love ? innerWidth * 1.3 : -innerWidth * 1.3)
@@ -392,6 +344,7 @@ function swipe(love) {
   node.inert = true
   setTimeout(() => node.remove(), 340)
   show()
+  save()
 }
 function count() {
   const left = LIKES_NEEDED - memory.liked.length
@@ -443,22 +396,24 @@ function screen(name) {
 }
 function begin() {
   vibe = $('vibe').value.trim() || vibe
-  round++; emptyDecks = 0; queue = []; cards = []; seen = []; current = null
+  round++; emptyDecks = 0; cards = []; current = null
   document.querySelectorAll('.card').forEach(n => n.remove())
   $('mood').textContent = vibe
   $('wait').hidden = false
   waiting(); count(); screen('play')
   // This tap is what lets the phone play sound later, so use it on both players
   for (const player of [audio, spare]) { player.src = SILENCE; player.play().catch(() => {}) }
-  loadStarters()
-  if (!loading) loadDeck()
+  const saved = memory.ready[vibe] || []  // left over from last time
+  saved.forEach(add)
+  if (cards.length < 3) loadStarters()
+  fill()
 }
 async function reveal() {
   audio.pause()
   const button = $('reveal')
   button.disabled = true; button.textContent = 'Reading your swipes…'
   try {
-    const taste = await api({ action: 'taste' })
+    const taste = await (await api({ action: 'taste' })).json()
     $('name').textContent = taste.name
     $('about').textContent = taste.description
     $('traits').replaceChildren(...taste.traits.map(t => el('span', '', t)))
@@ -487,7 +442,7 @@ $('go').onclick = begin
 $('retry').onclick = () => { emptyDecks = 0; waiting(); loadDeck() }
 $('more').onclick = () => { screen('play'); audio.play().catch(() => {}) }
 $('again').onclick = () => screen('start')
-$('forget').onclick = () => { memory.liked = []; memory.passed = []; remember(); screen('start') }
+$('forget').onclick = () => { memory.liked = []; memory.passed = []; memory.ready = {}; remember(); screen('start') }
 $('chips').append(...VIBES.map(name => {
   const chip = el('button', 'chip', name)
   chip.setAttribute('aria-pressed', name === vibe)
