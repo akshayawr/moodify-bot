@@ -1,0 +1,7 @@
+.env
+.env.*
+.git
+venv
+.venv
+__pycache__
+bot_backup.py

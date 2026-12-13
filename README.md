@@ -20,7 +20,7 @@ Open the `.env` file and replace the placeholders:
 ```
 TELEGRAM_TOKEN=your_telegram_bot_token_here
 ANTHROPIC_API_KEY=your_claude_api_key_here
-```5
+```
 
 ### 3. Run the bot
 ```bash
@@ -39,7 +39,18 @@ Search for your bot by its username and start chatting!
 - `/genre` — Genre/country explorer
 - `/help` — Help menu
 
+## Deployment (Vercel)
+Telegram sends each message to `api/webhook.py`. `TELEGRAM_TOKEN` and
+`ANTHROPIC_API_KEY` are set as Vercel environment variables.
+
+```bash
+vercel deploy --prod
+python3 set_webhook.py https://<your-project>.vercel.app
+```
+
+Re-run `set_webhook.py` after changing the Telegram token, or after running
+`bot.py` locally (local polling turns the webhook off).
+
 ## Notes
-- Keep the terminal running while using the bot
 - The bot works for ANYONE on Telegram — just share your bot username!
 - No Spotify account needed

@@ -1,8 +1,9 @@
 import os
+import re
 import logging
 import anthropic
 from dotenv import load_dotenv
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import ForceReply, Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     Application, CommandHandler, MessageHandler,
     CallbackQueryHandler, ContextTypes, filters
@@ -13,23 +14,29 @@ load_dotenv()
 TELEGRAM_TOKEN    = os.getenv("TELEGRAM_TOKEN")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
 
-claude = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
-
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=logging.INFO
 )
+logging.getLogger("httpx").setLevel(logging.WARNING)  # its logs include the bot token
 logger = logging.getLogger(__name__)
 
 # ─── Claude helper ─────────────────────────────────────────────────────────────
 
-def ask_claude(prompt: str) -> str:
-    message = claude.messages.create(
-        model="claude-sonnet-4-5-20250929",
-        max_tokens=2048,
-        messages=[{"role": "user", "content": prompt}]
-    )
-    return message.content[0].text
+async def ask_claude(prompt: str) -> str:
+    # One client per call: on Vercel each request runs in its own event loop
+    async with anthropic.AsyncAnthropic(api_key=ANTHROPIC_API_KEY) as claude:
+        message = await claude.messages.create(
+            model="claude-sonnet-5-5",
+            max_tokens=8000,  # includes thinking tokens
+            output_config={"effort": "low"},
+            messages=[{"role": "user", "content": prompt}]
+        )
+    # The reply can contain thinking blocks before the text, so pick out the text
+    text = "".join(block.text for block in message.content if block.type == "text")
+    if not text.strip():
+        raise RuntimeError(f"Claude returned no text (stop_reason={message.stop_reason})")
+    return text
 
 # ─── Keyboards ─────────────────────────────────────────────────────────────────
 
@@ -57,6 +64,49 @@ def back_keyboard():
         [InlineKeyboardButton("🏠 Main Menu", callback_data="menu_main")]
     ])
 
+# ─── Questions ─────────────────────────────────────────────────────────────────
+# The bot keeps no memory between messages (Vercel doesn't keep it running), so
+# each question is sent as a ForceReply and the mode is read back from the
+# question the user replied to. Each first line must therefore be unique.
+
+QUESTIONS = {
+    "mood": "🎭 *Mood-based recommendations*\n\nHow are you feeling right now?\n\n_Examples: happy, sad, stressed, heartbroken, pumped up, can't sleep..._",
+    "artist": "🎤 *Artist-based recommendations*\n\nWhich artist do you love?\n\n_Examples: Drake, Taylor Swift, BTS, Bad Bunny, Tame Impala..._",
+    "song": "🎵 *Song analysis*\n\nWhich song do you want me to analyse?\n\n_Type the song name and artist, e.g. 'Blinding Lights by The Weeknd'_",
+    "genre": "🌍 *Genre/Country explorer*\n\nWhat genre or country do you want to explore?\n\n_Examples: K-pop, Afrobeats, Brazilian funk, Jazz, Tamil pop..._",
+    "vibe": "✨ *Vibe Check*\n\nDescribe any scenario, setting, or feeling.\n\n_Examples: late night drive, gym session, rainy Sunday, crying in the shower, studying at 2am..._",
+    "lyric": "🔍 *Lyric Finder*\n\nType any lyrics you remember — even just a rough idea.\n\n_Examples: 'something about dancing in the rain and letting go'_",
+}
+
+def language_question(mood: str) -> str:
+    return (
+        f"Got it — you're feeling {mood} 🎭\n\n"
+        "What language would you like the songs in?\n\n"
+        "e.g: English, Korean, Spanish, Tamil, Hindi, Any..."
+    )
+
+LANGUAGE_QUESTION = re.compile(
+    r"Got it — you're feeling (.*) 🎭\n\nWhat language would you like", re.DOTALL
+)
+
+def get_mode(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Return (mode, mood) based on the bot question this message replies to."""
+    question = update.message.reply_to_message
+    if not (question and question.text and question.from_user
+            and question.from_user.id == context.bot.id):
+        return "auto", None
+    match = LANGUAGE_QUESTION.match(question.text)
+    if match:
+        return "language", match.group(1)
+    first_line = question.text.split("\n")[0]
+    for mode, text in QUESTIONS.items():
+        if first_line == text.split("\n")[0].replace("*", ""):
+            return mode, None
+    return "auto", None
+
+async def ask_question(message, mode: str):
+    await message.reply_text(QUESTIONS[mode], parse_mode="Markdown", reply_markup=ForceReply())
+
 # ─── Send helper ───────────────────────────────────────────────────────────────
 
 async def send_response(update: Update, text: str, reply_markup=None):
@@ -71,7 +121,6 @@ async def send_response(update: Update, text: str, reply_markup=None):
 # ─── /start ────────────────────────────────────────────────────────────────────
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data.clear()
     await update.message.reply_text(
         "🎶 *Welcome to Moodify!*\n\n"
         "Your personal AI music assistant. I can:\n"
@@ -111,7 +160,6 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     data  = query.data
 
     if data == "menu_main":
-        context.user_data.clear()
         await query.edit_message_text(
             "🎶 *Moodify* — What do you want to do?",
             parse_mode="Markdown",
@@ -119,48 +167,17 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    menu_config = {
-        "menu_mood": {
-            "mode": "mood_waiting_mood",
-            "text": "🎭 *Mood-based recommendations*\n\nHow are you feeling right now?\n\n_Examples: happy, sad, stressed, heartbroken, pumped up, can't sleep..._",
-        },
-        "menu_artist": {
-            "mode": "artist",
-            "text": "🎤 *Artist-based recommendations*\n\nWhich artist do you love?\n\n_Examples: Drake, Taylor Swift, BTS, Bad Bunny, Tame Impala..._",
-        },
-        "menu_song": {
-            "mode": "song",
-            "text": "🎵 *Song analysis*\n\nWhich song do you want me to analyse?\n\n_Type the song name and artist, e.g. 'Blinding Lights by The Weeknd'_",
-        },
-        "menu_genre": {
-            "mode": "genre",
-            "text": "🌍 *Genre/Country explorer*\n\nWhat genre or country do you want to explore?\n\n_Examples: K-pop, Afrobeats, Brazilian funk, Jazz, Tamil pop..._",
-        },
-        "menu_vibe": {
-            "mode": "vibe",
-            "text": "✨ *Vibe Check*\n\nDescribe any scenario, setting, or feeling.\n\n_Examples: late night drive, gym session, rainy Sunday, crying in the shower, studying at 2am..._",
-        },
-        "menu_lyric": {
-            "mode": "lyric",
-            "text": "🔍 *Lyric Finder*\n\nType any lyrics you remember — even just a rough idea.\n\n_Examples: 'something about dancing in the rain and letting go'_",
-        },
-    }
-
-    if data in menu_config:
-        config = menu_config[data]
-        context.user_data.clear()
-        context.user_data["mode"] = config["mode"]
-        await query.edit_message_text(config["text"], parse_mode="Markdown")
+    mode = data.removeprefix("menu_")
+    if mode in QUESTIONS:
+        await ask_question(query.message, mode)
         return
 
     if data == "menu_sotd":
-        context.user_data.clear()
         await query.edit_message_text("🎵 Finding today's perfect song for you...")
         try:
-            response = ask_claude(build_sotd_prompt())
+            response = await ask_claude(build_sotd_prompt())
             await query.edit_message_text(
                 response,
-                parse_mode="Markdown",
                 reply_markup=back_keyboard()
             )
         except Exception as e:
@@ -170,62 +187,30 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ─── Command shortcuts ─────────────────────────────────────────────────────────
 
 async def mood_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data.clear()
-    context.user_data["mode"] = "mood_waiting_mood"
-    await update.message.reply_text(
-        "🎭 How are you feeling right now?\n\n_Examples: happy, sad, stressed, heartbroken, pumped up..._",
-        parse_mode="Markdown"
-    )
+    await ask_question(update.message, "mood")
 
 async def artist_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data.clear()
-    context.user_data["mode"] = "artist"
-    await update.message.reply_text(
-        "🎤 Which artist do you love?\n\n_Examples: Drake, Taylor Swift, BTS, Bad Bunny..._",
-        parse_mode="Markdown"
-    )
+    await ask_question(update.message, "artist")
 
 async def song_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data.clear()
-    context.user_data["mode"] = "song"
-    await update.message.reply_text(
-        "🎵 Which song do you want me to analyse?\n\n_Type the song name and artist_",
-        parse_mode="Markdown"
-    )
+    await ask_question(update.message, "song")
 
 async def genre_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data.clear()
-    context.user_data["mode"] = "genre"
-    await update.message.reply_text(
-        "🌍 What genre or country do you want to explore?\n\n_Examples: K-pop, Afrobeats, Jazz..._",
-        parse_mode="Markdown"
-    )
+    await ask_question(update.message, "genre")
 
 async def vibe_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data.clear()
-    context.user_data["mode"] = "vibe"
-    await update.message.reply_text(
-        "✨ *Vibe Check*\n\nDescribe any scenario or setting:\n\n_Examples: late night drive, gym, rainy Sunday, studying at 2am..._",
-        parse_mode="Markdown"
-    )
+    await ask_question(update.message, "vibe")
 
 async def lyric_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data.clear()
-    context.user_data["mode"] = "lyric"
-    await update.message.reply_text(
-        "🔍 *Lyric Finder*\n\nPaste any lyrics you remember — even a rough idea works!\n\n_Examples: 'something about dancing in the rain'_",
-        parse_mode="Markdown"
-    )
+    await ask_question(update.message, "lyric")
 
 async def sotd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data.clear()
     await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
     await update.message.reply_text("🎵 Finding today's perfect song for you...")
     try:
-        response = ask_claude(build_sotd_prompt())
+        response = await ask_claude(build_sotd_prompt())
         await update.message.reply_text(
             response,
-            parse_mode="Markdown",
             reply_markup=back_keyboard()
         )
     except Exception as e:
@@ -326,45 +311,33 @@ Give:
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_input = update.message.text.strip()
-    mode       = context.user_data.get("mode", "auto")
+    mode, mood = get_mode(update, context)
 
     await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
 
     try:
-        if mode == "mood_waiting_mood":
-            context.user_data["mood"] = user_input
-            context.user_data["mode"] = "mood_waiting_language"
+        if mode == "mood":
             await update.message.reply_text(
-                f"Got it — you're feeling {user_input} 🎭\n\n"
-                "What language would you like the songs in?\n\n"
-                "e.g: English, Korean, Spanish, Tamil, Hindi, Any...",
+                language_question(user_input[:500]), reply_markup=ForceReply()
             )
             return
 
-        elif mode == "mood_waiting_language":
-            mood     = context.user_data.get("mood", "")
-            language = user_input
-            context.user_data.clear()
-            prompt   = build_mood_prompt(mood, language)
+        elif mode == "language":
+            prompt = build_mood_prompt(mood, user_input)
 
         elif mode == "artist":
-            context.user_data.clear()
             prompt = build_artist_prompt(user_input)
 
         elif mode == "song":
-            context.user_data.clear()
             prompt = build_song_prompt(user_input)
 
         elif mode == "genre":
-            context.user_data.clear()
             prompt = build_genre_prompt(user_input)
 
         elif mode == "vibe":
-            context.user_data.clear()
             prompt = build_vibe_prompt(user_input)
 
         elif mode == "lyric":
-            context.user_data.clear()
             await update.message.reply_text("🎤 Let me think about that...")
             await context.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
             prompt = build_lyric_prompt(user_input)
@@ -377,7 +350,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "vibe match, or lyric identification) and respond with great music."
             )
 
-        response = ask_claude(prompt)
+        response = await ask_claude(prompt)
         await send_response(update, response, reply_markup=main_menu_keyboard())
 
     except anthropic.APIStatusError as e:
@@ -389,7 +362,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ─── Main ──────────────────────────────────────────────────────────────────────
 
-def main():
+def build_app() -> Application:
     app = Application.builder().token(TELEGRAM_TOKEN).build()
 
     app.add_handler(CommandHandler("start",  start))
@@ -403,7 +376,11 @@ def main():
     app.add_handler(CommandHandler("sotd",   sotd_command))
     app.add_handler(CallbackQueryHandler(button_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    return app
 
+def main():
+    """Run locally with polling. This turns off the Vercel webhook (see README)."""
+    app = build_app()
     logger.info("🎶 Moodify Bot is running...")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
