@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Moodify Swipe</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap">
+<style>
+:root {
+  --ink: #fff6ec; --dim: rgba(255, 246, 236, .68); --line: rgba(255, 246, 236, .18);
+  --night: #17111f; --love: #ff5c7a; --sun: #ffc24b;
+  --safe-top: calc(env(safe-area-inset-top) + var(--tg-content-safe-area-inset-top, 0px));
+}
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; background: var(--night); color: var(--ink);
+  font: 400 16px/1.4 "Bricolage Grotesque", system-ui, sans-serif; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; }
+svg { display: block; fill: currentColor; }
+
+/* The room takes its colour from the cover that's playing */
+#glow { position: fixed; inset: -25%; background-size: cover; background-position: center;
+  filter: blur(70px) saturate(1.6) brightness(.55); opacity: 0; transition: opacity .8s; }
+#glow.on { opacity: 1; }
+
+.screen { position: fixed; inset: 0; display: flex; flex-direction: column; max-width: 480px; margin: 0 auto;
+  padding: calc(16px + var(--safe-top)) 20px calc(16px + env(safe-area-inset-bottom)); }
+
+/* Start */
+#start { justify-content: flex-end; gap: 22px; overflow-y: auto; }
+h1 { font-weight: 800; font-size: clamp(44px, 14vw, 64px); line-height: .92; letter-spacing: -.035em; text-wrap: balance; }
+.lead { color: var(--dim); font-size: 17px; max-width: 32ch; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { padding: 10px 15px; border-radius: 99px; border: 1.5px solid var(--line); font-weight: 600; font-size: 15px; }
+.chip[aria-pressed=true] { background: var(--ink); color: var(--night); border-color: var(--ink); }
+#vibe { width: 100%; padding: 14px 2px; background: none; border: 0; border-bottom: 1.5px solid var(--line); font-size: 17px; border-radius: 0; }
+#vibe::placeholder { color: var(--dim); }
+#vibe:focus { outline: 0; border-color: var(--sun); }
+.main { width: 100%; padding: 17px; border-radius: 18px; background: var(--sun); color: var(--night); font-weight: 800; font-size: 18px; }
+.main:disabled { opacity: .5; }
+.quiet { width: 100%; padding: 12px; color: var(--dim); font-weight: 600; font-size: 15px; }
+
+/* Swipe */
+#play { gap: 14px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; }
+#mood { font-weight: 600; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#reveal { flex: none; padding: 10px 16px; border-radius: 99px; border: 1.5px solid var(--line); font-weight: 600; font-size: 14px; color: var(--dim); }
+#reveal.ready { background: var(--sun); border-color: var(--sun); color: var(--night); }
+#stack { position: relative; flex: 1; min-height: 0; }
+.card { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; will-change: transform; transform-origin: 50% 110%; }
+.card.next { transform: scale(.93); opacity: 0; }
+.card.settle { transition: transform .32s cubic-bezier(.2, .9, .3, 1.15), opacity .25s; }
+.card.fling { transition: transform .34s ease-in, opacity .34s; }
+.cover { position: relative; flex: 0 1 auto; min-height: 0; width: 100%; max-width: 52dvh; aspect-ratio: 1; margin: 0 auto; border-radius: 22px; overflow: hidden;
+  background: #2b2136; box-shadow: 0 24px 60px rgba(0, 0, 0, .45); cursor: grab; }
+.cover img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.stamp { position: absolute; top: 18px; padding: 4px 14px; border-radius: 12px; font-weight: 800; font-size: 34px; letter-spacing: -.02em; opacity: 0; }
+.stamp.yes { left: 18px; background: var(--love); transform: rotate(-9deg); }
+.stamp.no { right: 18px; background: var(--ink); color: var(--night); transform: rotate(9deg); }
+.progress { position: absolute; left: 0; bottom: 0; height: 5px; width: 100%; background: var(--sun); transform: scaleX(0); transform-origin: 0 50%; }
+.facts { position: relative; padding: 18px 2px 0; } /* above the cover's shadow */
+.facts h2 { font-weight: 800; font-size: 28px; line-height: 1.05; letter-spacing: -.025em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.facts .artist { font-weight: 600; font-size: 17px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.facts .note { color: var(--dim); margin-top: 8px; min-height: 2.8em; }
+.credit { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 12px; color: var(--dim); }
+.credit img { height: 34px; display: block; }
+.controls { display: flex; justify-content: center; align-items: center; gap: 26px; }
+.round { width: 68px; height: 68px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 246, 236, .14); transition: transform .12s; }
+.round:active { transform: scale(.9); }
+.round.love { background: var(--love); }
+.round.small { width: 50px; height: 50px; }
+#wait { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 18px; }
+.eq { display: flex; gap: 6px; height: 46px; align-items: end; justify-content: center; }
+.eq i { width: 9px; height: 100%; border-radius: 5px; background: var(--sun); transform-origin: 50% 100%; animation: eq 1s ease-in-out infinite alternate; }
+.eq i:nth-child(2) { animation-delay: -.6s } .eq i:nth-child(3) { animation-delay: -.25s } .eq i:nth-child(4) { animation-delay: -.8s }
+@keyframes eq { from { transform: scaleY(.2) } to { transform: scaleY(1) } }
+
+/* Taste */
+#taste { gap: 18px; overflow-y: auto; justify-content: flex-start; }
+#taste h1 { margin-top: 8px; }
+#about { font-size: 18px; max-width: 36ch; }
+.traits { display: flex; flex-wrap: wrap; gap: 8px; }
+.traits span { padding: 7px 13px; border-radius: 10px; background: rgba(255, 246, 236, .14); font-weight: 600; font-size: 14px; }
+#likes { list-style: none; padding: 0; }
+#likes a { display: flex; align-items: center; gap: 13px; padding: 9px 0; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
+#likes img { width: 48px; height: 48px; border-radius: 8px; flex: none; }
+#likes b { display: block; font-weight: 600; line-height: 1.2; }
+#likes small { color: var(--dim); font-size: 14px; }
+#sent { color: var(--dim); font-size: 15px; }
+
+@media (max-height: 640px) { .facts .note { min-height: 0 } .round { width: 58px; height: 58px } .facts h2 { font-size: 24px } }
+@media (prefers-reduced-motion: reduce) { .eq i { animation-duration: 4s } .card.settle, .card.fling { transition-duration: .01s } #glow { transition: none } }
+</style>
+</head>
+<body>
+<div id="glow"></div>
+
+<main id="start" class="screen">
+  <h1>Swipe till it sounds like you.</h1>
+  <p class="lead">Right for love, left for nope. Every swipe teaches Moodify your taste.</p>
+  <div class="chips" id="chips"></div>
+  <input id="vibe" maxlength="200" placeholder="Or say it your way: rainy bus ride home" aria-label="Describe a mood">
+  <div>
+    <button class="main" id="go">Play the first song</button>
+    <button class="quiet" id="forget" hidden>Forget my taste and start over</button>
+  </div>
+</main>
+
+<main id="play" class="screen" hidden>
+  <div class="bar"><span id="mood"></span><button id="reveal"></button></div>
+  <div id="stack">
+    <div id="wait" role="status"><div class="eq"><i></i><i></i><i></i><i></i></div><p id="waitText"></p><button class="chip" id="retry" hidden>Try again</button></div>
+  </div>
+  <div class="controls">
+    <button class="round" id="no" aria-label="Pass"><svg width="28" height="28" viewBox="0 0 24 24"><path d="M5.3 3.9 12 10.6l6.7-6.7 1.4 1.4L13.4 12l6.7 6.7-1.4 1.4L12 13.4l-6.7 6.7-1.4-1.4L10.6 12 3.9 5.3z"/></svg></button>
+    <button class="round small" id="toggle" aria-label="Pause"><svg width="22" height="22" viewBox="0 0 24 24"><path id="toggleIcon" d=""/></svg></button>
+    <button class="round love" id="yes" aria-label="Love it"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M12 21S3 14.9 3 8.8A4.8 4.8 0 0 1 12 6.500 4.800 4.800 0 0 1 21 8.800C21 14.900 12 21 12 21z"/></svg></button>
+  </div>
+</main>
+
+<main id="taste" class="screen" hidden>
+  <p class="lead">Your taste is</p>
+  <h1 id="name"></h1>
+  <p id="about"></p>
+  <div class="traits" id="traits"></div>
+  <p id="sent"></p>
+  <ul id="likes"></ul>
+  <div class="credit" id="tasteCredit"></div>
+  <div><button class="main" id="more">Keep swiping</button><button class="quiet" id="again">Pick a new mood</button></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id)
+const tg = window.Telegram?.WebApp
+const buzz = kind => { try { tg.HapticFeedback.impactOccurred(kind) } catch {} }
+const VIBES = ['Surprise me', 'Late night drive', 'K-pop', 'Tamil hits', 'Main character energy', 'Heartbreak', 'Gym', 'Chill study']
+const LIKES_NEEDED = 5
+const PLAY = 'M7 4.500v15a1 1 0 0 0 1.500.860l12-7.500a1 1 0 0 0 0-1.700l-12-7.500A1 1 0 0 0 7 4.500z'
+const PAUSE = 'M6 4h4v16H6zM14 4h4v16h-4z'
+const BADGE = 'https://toolbox.marketingtools.apple.com/api/v2/badges/listen-on-apple-music/badge/en-us'
+
+// Liked and passed songs stay on this phone, so the next visit starts smarter
+const memory = (() => { try { return JSON.parse(localStorage.moodify) } catch {} })() || { liked: [], passed: [] }
+const remember = () => { try { localStorage.moodify = JSON.stringify({ liked: memory.liked.slice(-60), passed: memory.passed.slice(-60) }) } catch {} }
+
+let vibe = VIBES[0]
+let queue = []       // songs from Claude, not looked up yet
+let cards = []       // songs found on Apple Music, ready to show
+let seen = []
+let round = 0        // goes up when the mood changes, so late replies are ignored
+let loading = false, looking = false, emptyDecks = 0
+let current = null, busy = false
+const audio = new Audio()
+audio.loop = true
+
+const brief = list => list.map(({ title, artist }) => ({ title, artist }))
+
+async function api(body) {
+  const response = await fetch('/api/swipe', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ initData: tg?.initData || '', liked: brief(memory.liked.slice(-40)), passed: brief(memory.passed.slice(-40)), ...body }),
+  })
+  if (!response.ok) throw Object.assign(new Error('request failed'), { status: response.status })
+  return response.json()
+}
+
+/* ---- Finding songs ---- */
+const plain = text => text.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/\(.*?\)|\[.*?\]/g, '').replace(/ - .*/, '').replace(/[^\p{L}\p{N}]/gu, '')
+function alike(a, b) {
+  if (!a || !b) return 0
+  if (a === b) return 1
+  const pairs = t => Array.from({ length: t.length - 1 }, (_, i) => t.slice(i, i + 2))
+  const left = pairs(a), right = pairs(b), total = left.length + right.length
+  let hits = 0
+  for (const p of left) { const i = right.indexOf(p); if (i >= 0) { hits++; right.splice(i, 1) } }
+  return total ? 2 * hits / total : 0
+}
+const names = artist => artist.split(/,|&|\bfeat\.?|\bft\.?|\bx\b|\band\b|\//i).map(plain).filter(n => n.length > 1)
+const sameArtist = (a, b) => names(a).some(x => names(b).some(y => x === y || alike(x, y) > .7)) || alike(plain(a), plain(b)) > .7
+const VARIANT = /\b(live|remix|lofi|lo-fi|flip|acoustic|demo|sped up|slowed|mixed|edit|unplugged|reprise|version)\b/i
+const REMAKE = /karaoke|tribute|cover version|made famous|originally performed|instrumental|lullaby|8d/i
+
+async function search(term, country) {
+  const url = 'https://itunes.apple.com/search?' + new URLSearchParams({ term, country, media: 'music', entity: 'song', limit: 25 })
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url)
+      if (response.ok) return (await response.json()).results
+    } catch {}
+    await new Promise(done => setTimeout(done, 2500))  // Apple allows about 20 searches a minute
+  }
+  return []
+}
+async function find(song) {
+  const home = /-([A-Z]{2})$/.exec(navigator.language)?.[1] || 'US'
+  const title = plain(song.title)
+  for (const country of new Set([home, 'US', 'IN'])) {
+    const results = await search(`${song.title.replace(/\(.*?\)/g, '')} ${song.artist}`, country)
+    const match = results
+      .filter(r => r.previewUrl && r.artworkUrl100 && sameArtist(r.artistName, song.artist))
+      .filter(r => !REMAKE.test(`${r.trackName} ${r.collectionName}`) || REMAKE.test(song.title))
+      .map(r => ({ r, score: alike(plain(r.trackName), title) }))
+      .filter(m => m.score > .65)
+      // Prefer the original recording unless another version was asked for
+      .map(m => VARIANT.test(`${m.r.trackName} ${m.r.collectionName}`) && !VARIANT.test(song.title) ? { ...m, score: m.score - .3 } : m)
+      .sort((a, b) => b.score - a.score)[0]?.r
+    if (match) return {
+      title: match.trackName, artist: match.artistName, note: song.note,
+      preview: match.previewUrl, link: match.trackViewUrl, art: match.artworkUrl100.replace('100x100bb', '600x600bb'),
+    }
+  }
+}
+
+async function loadDeck() {
+  if (loading) return
+  loading = true
+  const mine = round
+  try {
+    const { songs } = await api({ action: 'deck', vibe, seen: seen.slice(-100) })
+    if (mine !== round) return
+    const known = new Set([...seen, ...memory.liked, ...memory.passed].map(s => plain(s.title) + plain(s.artist)))
+    const fresh = songs.filter(s => !known.has(plain(s.title) + plain(s.artist)))
+    seen.push(...brief(fresh))
+    queue.push(...fresh)
+    emptyDecks = fresh.length ? emptyDecks : emptyDecks + 1
+  } catch (error) {
+    if (mine === round) fail(error.status === 401 ? 'Open this from the Moodify bot on Telegram to start swiping.' : "Couldn't reach the music brain.", error.status !== 401)
+    emptyDecks = 99
+  } finally {
+    loading = false
+    if (mine !== round || emptyDecks < 3) fill()
+  }
+}
+async function fill() {
+  if (looking) return
+  looking = true
+  while (cards.length < 3 && queue.length) {
+    const mine = round, found = await find(queue.shift())
+    if (mine !== round || !found) continue
+    new Image().src = found.art
+    cards.push(found)
+    if (!current) show()
+    else if (cards.length === 1) peek()
+  }
+  looking = false
+  if (cards.length + queue.length < 4 && !loading) {
+    if (emptyDecks < 3) loadDeck()
+    else if (!current && emptyDecks < 99) fail("Ran out of songs for this mood. Try another one?", false)
+  }
+}
+function fail(message, canRetry) {
+  if (current) return
+  $('waitText').textContent = message
+  document.querySelector('.eq').hidden = true
+  $('retry').hidden = !canRetry
+}
+function waiting() {
+  document.querySelector('.eq').hidden = $('retry').hidden = false
+  $('retry').hidden = true
+  $('waitText').textContent = memory.liked.length ? 'Picking songs from what you liked' : 'Finding your first songs'
+}
+
+/* ---- Cards ---- */
+const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text) n.textContent = text; return n }
+function openLink(url) { tg?.initData ? tg.openLink(url) : window.open(url, '_blank', 'noopener') }
+function appleCredit(url) {
+  const link = el('button'), badge = el('img')
+  badge.src = BADGE; badge.alt = 'Listen on Apple Music'
+  link.append(badge); link.onclick = () => openLink(url)
+  return [link, el('span', '', 'Preview provided courtesy of iTunes')]
+}
+function build(song) {
+  const card = el('article', 'card'), cover = el('div', 'cover'), art = el('img'), facts = el('div', 'facts'), credit = el('div', 'credit')
+  art.src = song.art; art.alt = ''
+  cover.append(art, el('span', 'stamp yes', 'Love'), el('span', 'stamp no', 'Nope'), el('div', 'progress'))
+  credit.append(...appleCredit(song.link))
+  facts.append(el('h2', '', song.title), el('p', 'artist', song.artist), el('p', 'note', song.note), credit)
+  card.append(cover, facts)
+  song.node = card
+  return card
+}
+function peek() {
+  const next = cards[0]
+  if (!next || next.node) return
+  build(next).classList.add('next')
+  next.node.inert = true
+  $('stack').prepend(next.node)
+}
+function show() {
+  current = cards.shift() || null
+  $('wait').hidden = !!current
+  if (!current) { audio.pause(); $('glow').classList.remove('on'); waiting(); emptyDecks = Math.min(emptyDecks, 2); return fill() }
+  if (!current.node) $('stack').append(build(current))
+  const node = current.node
+  node.inert = false
+  node.offsetWidth
+  node.classList.add('settle'); node.classList.remove('next')
+  $('glow').style.backgroundImage = `url("${current.art}")`
+  $('glow').classList.add('on')
+  audio.src = current.preview
+  audio.play().catch(() => {})
+  peek(); fill()
+}
+function tilt(x) {
+  const node = current.node
+  node.style.transform = `translateX(${x}px) rotate(${x / 22}deg)`
+  node.querySelector('.yes').style.opacity = Math.min(1, Math.max(0, x / 90))
+  node.querySelector('.no').style.opacity = Math.min(1, Math.max(0, -x / 90))
+}
+function swipe(love) {
+  if (!current || busy) return
+  busy = true
+  buzz(love ? 'medium' : 'light')
+  const song = current, node = song.node
+  const { title, artist, link, art } = song
+  memory[love ? 'liked' : 'passed'].push({ title, artist, link, art })
+  remember(); count()
+  node.classList.remove('settle'); node.classList.add('fling')
+  node.offsetWidth
+  tilt(love ? innerWidth * 1.3 : -innerWidth * 1.3)
+  node.style.opacity = 0
+  node.inert = true
+  setTimeout(() => { node.remove(); busy = false; show() }, 260)
+}
+function count() {
+  const left = LIKES_NEEDED - memory.liked.length
+  $('reveal').textContent = left > 0 ? `${left} more ${left === 1 ? 'love' : 'loves'} to reveal your taste` : 'Reveal my taste'
+  $('reveal').classList.toggle('ready', left <= 0)
+  $('reveal').disabled = left > 0
+}
+
+let drag = null
+$('stack').addEventListener('pointerdown', e => {
+  if (!current || busy || e.target.closest('button')) return
+  drag = { x: e.clientX, time: e.timeStamp, id: e.pointerId }
+  $('stack').setPointerCapture(e.pointerId)
+  current.node.classList.remove('settle')
+})
+$('stack').addEventListener('pointermove', e => { if (drag?.id === e.pointerId && !busy && current) tilt(e.clientX - drag.x) })
+const drop = e => {
+  if (drag?.id !== e.pointerId) return
+  const x = e.clientX - drag.x, speed = x / Math.max(1, e.timeStamp - drag.time)
+  drag = null
+  if (!current || busy) return
+  if (e.type === 'pointerup' && (Math.abs(x) > 90 || (Math.abs(speed) > .5 && Math.abs(x) > 30))) return swipe(x > 0)
+  current.node.classList.add('settle'); tilt(0)
+}
+$('stack').addEventListener('pointerup', drop)
+$('stack').addEventListener('pointercancel', drop)
+$('yes').onclick = () => swipe(true)
+$('no').onclick = () => swipe(false)
+$('toggle').onclick = () => audio.paused ? audio.play().catch(() => {}) : audio.pause()
+addEventListener('keydown', e => {
+  if ($('play').hidden || e.target.closest('input')) return
+  if (e.key === 'ArrowRight') swipe(true)
+  if (e.key === 'ArrowLeft') swipe(false)
+})
+const toggled = () => { $('toggleIcon').setAttribute('d', audio.paused ? PLAY : PAUSE); $('toggle').setAttribute('aria-label', audio.paused ? 'Play' : 'Pause') }
+audio.onplay = audio.onpause = toggled; toggled()
+audio.ontimeupdate = () => { const bar = current?.node?.querySelector('.progress'); if (bar && audio.duration) bar.style.transform = `scaleX(${audio.currentTime / audio.duration})` }
+document.addEventListener('visibilitychange', () => { if (document.hidden) audio.pause() })
+
+/* ---- Screens ---- */
+function screen(name) {
+  for (const id of ['start', 'play', 'taste']) $(id).hidden = id !== name
+  if (name === 'start') { audio.pause(); $('glow').classList.remove('on'); $('forget').hidden = !(memory.liked.length + memory.passed.length) }
+}
+function begin() {
+  vibe = $('vibe').value.trim() || vibe
+  round++; emptyDecks = 0; queue = []; cards = []; seen = []; current = null
+  document.querySelectorAll('.card').forEach(n => n.remove())
+  $('mood').textContent = vibe
+  $('wait').hidden = false
+  waiting(); count(); screen('play')
+  audio.play().catch(() => {})  // this tap is what lets the phone play sound later
+  if (!loading) loadDeck()
+}
+async function reveal() {
+  audio.pause()
+  const button = $('reveal')
+  button.disabled = true; button.textContent = 'Reading your swipes…'
+  try {
+    const taste = await api({ action: 'taste' })
+    $('name').textContent = taste.name
+    $('about').textContent = taste.description
+    $('traits').replaceChildren(...taste.traits.map(t => el('span', '', t)))
+    $('sent').textContent = taste.sent ? 'Your playlist is waiting in our chat, with Spotify links.' : "I couldn't message you. Send /start to the bot, then try again."
+    $('likes').replaceChildren(...memory.liked.slice(-25).reverse().map(song => {
+      const row = el('li'), link = el('a'), art = el('img'), words = el('span')
+      link.href = song.link; link.onclick = e => { e.preventDefault(); openLink(song.link) }
+      art.src = song.art.replace('600x600bb', '120x120bb'); art.alt = ''
+      words.append(el('b', '', song.title), el('small', '', song.artist))
+      link.append(art, words); row.append(link)
+      return row
+    }))
+    $('tasteCredit').replaceChildren(...appleCredit(memory.liked.at(-1).link))
+    try { tg.HapticFeedback.notificationOccurred('success') } catch {}
+    screen('taste'); $('taste').scrollTop = 0
+  } catch {
+    $('waitText').textContent = ''
+    button.textContent = 'Try again'
+    button.disabled = false
+    return
+  }
+  count()
+}
+$('reveal').onclick = reveal
+$('go').onclick = begin
+$('retry').onclick = () => { emptyDecks = 0; waiting(); loadDeck() }
+$('more').onclick = () => { screen('play'); audio.play().catch(() => {}) }
+$('again').onclick = () => screen('start')
+$('forget').onclick = () => { memory.liked = []; memory.passed = []; remember(); screen('start') }
+$('chips').append(...VIBES.map(name => {
+  const chip = el('button', 'chip', name)
+  chip.setAttribute('aria-pressed', name === vibe)
+  chip.onclick = () => {
+    vibe = name; $('vibe').value = ''
+    document.querySelectorAll('#chips .chip').forEach(c => c.setAttribute('aria-pressed', c === chip))
+  }
+  return chip
+}))
+$('vibe').oninput = () => document.querySelectorAll('#chips .chip').forEach(c => c.setAttribute('aria-pressed', !$('vibe').value.trim() && c.textContent === vibe))
+
+try { tg.ready(); tg.expand(); tg.setHeaderColor('#17111f'); tg.setBackgroundColor('#17111f'); tg.disableVerticalSwipes() } catch {}
+screen('start')
+</script>
+</body>
+</html>

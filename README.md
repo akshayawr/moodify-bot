@@ -7,6 +7,7 @@ An AI-powered Telegram music recommendation bot using Claude AI.
 - 🎤 Artist-based recommendations & similar artists
 - 🎵 Deep song analysis (vibe, themes, meaning)
 - 🌍 Genre/country music explorer
+- 💚 Swipe app: swipe on song previews and Claude learns your taste (`public/swipe`, `api/swipe.py`)
 
 ## Setup
 
@@ -37,6 +38,7 @@ Search for your bot by its username and start chatting!
 - `/artist` — Artist-based recommendations  
 - `/song` — Song analysis
 - `/genre` — Genre/country explorer
+- `/swipe` — Open the swipe app
 - `/help` — Help menu
 
 ## Deployment (Vercel)

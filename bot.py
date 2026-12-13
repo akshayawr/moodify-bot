@@ -9,7 +9,7 @@ from urllib.parse import quote
 import anthropic
 from dotenv import load_dotenv
 from telegram import (
-    ForceReply, Update, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
+    ForceReply, Update, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, WebAppInfo
 )
 from telegram.ext import (
     Application, CommandHandler, MessageHandler,
@@ -20,6 +20,9 @@ load_dotenv()
 
 TELEGRAM_TOKEN    = os.getenv("TELEGRAM_TOKEN")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
+
+# Vercel sets this variable to the project's live domain
+SWIPE_URL = f"https://{os.getenv('VERCEL_PROJECT_PRODUCTION_URL') or 'moodify-bot.vercel.app'}/swipe/"
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -42,7 +45,7 @@ Make one section for each numbered point in the request, and give exactly as man
 Settle on your picks before you write. If you aren't sure a song exists or who it's by, choose a different one.
 Keep the whole answer under 2500 characters."""
 
-def _object(properties: dict) -> dict:
+def json_object(properties: dict) -> dict:
     return {
         "type": "object",
         "properties": properties,
@@ -51,41 +54,45 @@ def _object(properties: dict) -> dict:
     }
 
 _STRING = {"type": "string"}
-_SONG = _object({"title": _STRING, "artist": _STRING, "note": _STRING})
-_SECTION = _object({
+SONG_SCHEMA = json_object({"title": _STRING, "artist": _STRING, "note": _STRING})
+SECTION_SCHEMA = json_object({
     "heading": _STRING,
     "text": _STRING,
-    "songs": {"type": "array", "items": _SONG},
+    "songs": {"type": "array", "items": SONG_SCHEMA},
 })
-ANSWER_SCHEMA = _object({"sections": {"type": "array", "items": _SECTION}})
+ANSWER_SCHEMA = json_object({"sections": {"type": "array", "items": SECTION_SCHEMA}})
 
-async def ask_claude(prompt: str) -> list:
-    """Return the answer as a list of {heading, text, songs} sections."""
+async def ask_claude_json(system: str, prompt: str, schema: dict) -> dict:
     # One client per call: on Vercel each request runs in its own event loop
     async with anthropic.AsyncAnthropic(api_key=ANTHROPIC_API_KEY) as claude:
         message = await claude.messages.create(
             model="claude-sonnet-5-5",
             max_tokens=8000,  # includes thinking tokens
-            system=SYSTEM_PROMPT,
+            system=system,
             output_config={
                 "effort": "low",
-                "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
+                "format": {"type": "json_schema", "schema": schema},
             },
             messages=[{"role": "user", "content": prompt}]
         )
     if message.stop_reason != "end_turn":
         raise RuntimeError(f"Claude stopped early (stop_reason={message.stop_reason})")
     # The reply can contain thinking blocks before the text, so pick out the text
-    text = "".join(block.text for block in message.content if block.type == "text")
-    sections = json.loads(text)["sections"]
+    return json.loads("".join(block.text for block in message.content if block.type == "text"))
+
+async def ask_claude(prompt: str) -> list:
+    """Return the answer as a list of {heading, text, songs} sections."""
+    sections = (await ask_claude_json(SYSTEM_PROMPT, prompt, ANSWER_SCHEMA))["sections"]
     if not sections:
         raise RuntimeError("Claude returned no sections")
     return sections
 
 # ─── Keyboards ─────────────────────────────────────────────────────────────────
 
-def main_menu_keyboard():
-    return InlineKeyboardMarkup([
+def main_menu_keyboard(update: Update):
+    # Telegram only allows Mini App buttons in private chats
+    swipe = [[InlineKeyboardButton("💚 Swipe Songs", web_app=WebAppInfo(SWIPE_URL))]]
+    return InlineKeyboardMarkup((swipe if update.effective_chat.type == "private" else []) + [
         [
             InlineKeyboardButton("🎭 Mood",           callback_data="menu_mood"),
             InlineKeyboardButton("🎤 Artist",          callback_data="menu_artist"),
@@ -234,10 +241,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• Explore any genre or country's music scene\n"
         "• Match songs to any vibe or scenario\n"
         "• Find a song from lyrics you half-remember\n"
-        "• Drop a fresh Song of the Day\n\n"
+        "• Drop a fresh Song of the Day\n"
+        "• Learn your taste as you swipe on songs 💚\n\n"
         "Pick an option or just type anything:",
         parse_mode="Markdown",
-        reply_markup=main_menu_keyboard()
+        reply_markup=main_menu_keyboard(update)
     )
 
 # ─── /help ─────────────────────────────────────────────────────────────────────
@@ -252,6 +260,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "*/vibe* — Songs for any scenario or setting\n"
         "*/lyric* — Find a song from lyrics\n"
         "*/sotd* — Song of the Day\n"
+        "*/swipe* — Swipe on songs and find your taste\n"
         "*/start* — Main menu",
         parse_mode="Markdown"
     )
@@ -268,7 +277,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_chat.send_message(
             "🎶 *Moodify* — What do you want to do?",
             parse_mode="Markdown",
-            reply_markup=main_menu_keyboard()
+            reply_markup=main_menu_keyboard(update)
         )
     elif data == "menu_sotd":
         await send_sotd(update)
@@ -278,7 +287,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not previous:
             await update.effective_chat.send_message(
                 "That message is too old for me to read. Pick an option to start fresh:",
-                reply_markup=main_menu_keyboard()
+                reply_markup=main_menu_keyboard(update)
             )
             return
         if data == "again_more":
@@ -310,6 +319,17 @@ async def lyric_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def sotd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await send_sotd(update)
+
+async def swipe_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_chat.type != "private":
+        await update.message.reply_text(f"💚 Swiping works in a private chat with me: t.me/{context.bot.username}")
+        return
+    await update.message.reply_text(
+        "💚 Swipe right on songs you love, left on ones you don't. I learn as you go.",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("Start swiping", web_app=WebAppInfo(SWIPE_URL))]
+        ])
+    )
 
 # ─── Claude prompts ────────────────────────────────────────────────────────────
 
@@ -450,6 +470,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("vibe",   vibe_command))
     app.add_handler(CommandHandler("lyric",  lyric_command))
     app.add_handler(CommandHandler("sotd",   sotd_command))
+    app.add_handler(CommandHandler("swipe",  swipe_command))
     app.add_handler(CallbackQueryHandler(button_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     return app
