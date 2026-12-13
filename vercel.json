@@ -3,5 +3,8 @@
   "functions": {
     "api/webhook.py": { "maxDuration": 60 },
     "api/swipe.py": { "maxDuration": 60 }
-  }
+  },
+  "rewrites": [
+    { "source": "/itunes/:path(search|lookup)", "destination": "https://itunes.apple.com/:path" }
+  ]
 }
