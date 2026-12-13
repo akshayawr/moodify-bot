@@ -159,10 +159,10 @@ async def ask_question(update: Update, mode: str):
 
 # ─── Answers ───────────────────────────────────────────────────────────────────
 
-def format_song(number: int, song: dict) -> str:
+def format_song(song: dict, number: int = None) -> str:
     search = quote(f"{song['title']} {song['artist']}", safe="")
     line = (
-        f'{number}. <a href="https://open.spotify.com/search/{search}">{html.escape(song["title"])}</a>'
+        f'{f"{number}. " if number else ""}<a href="https://open.spotify.com/search/{search}">{html.escape(song["title"])}</a>'
         f' – {html.escape(song["artist"])}'
         f' (<a href="https://www.youtube.com/results?search_query={search}">YouTube</a>)'
     )
@@ -170,15 +170,22 @@ def format_song(number: int, song: dict) -> str:
 
 def format_answer(title: str, sections: list) -> list:
     """Turn an answer into Telegram HTML messages, splitting only between blocks."""
+    def letters(text):
+        return re.sub(r"\W", "", text).lower()
+
     blocks = [f"<b>{html.escape(title)}</b>"]
     for section in sections:
-        block = f"<b>{html.escape(section['heading'])}</b>"
+        intro = []
+        if letters(section["heading"]) != letters(title):  # don't show the title twice
+            intro.append(f"<b>{html.escape(section['heading'])}</b>")
         if section["text"]:
-            block += f"\n{html.escape(section['text'])}"
-        songs = [format_song(i, song) for i, song in enumerate(section["songs"], 1)]
-        if songs:  # keep the heading attached to its first song
-            block += f"\n\n{songs[0]}"
-        blocks += [block, *songs[1:]]
+            intro.append(html.escape(section["text"]))
+        songs = section["songs"]
+        numbered = len(songs) > 1
+        songs = [format_song(song, i if numbered else None) for i, song in enumerate(songs, 1)]
+        # Keep the heading attached to its first song
+        first = "\n\n".join(part for part in ["\n".join(intro), *songs[:1]] if part)
+        blocks += [block for block in [first, *songs[1:]] if block]
 
     def visible_length(text):  # Telegram's limit ignores tags and link addresses
         return len(html.unescape(re.sub(r"<[^>]+>", "", text)))
