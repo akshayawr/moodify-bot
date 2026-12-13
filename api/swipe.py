@@ -1,5 +1,6 @@
 """Backend for the swipe Mini App (public/swipe/index.html)."""
 import asyncio
+import base64
 import hashlib
 import hmac
 import html
@@ -26,7 +27,15 @@ import bot
 with open(os.path.join(ROOT, "library", "songs.json"), encoding="utf-8") as file:
     LIBRARY = json.load(file)
 
+BY_ID = {song["id"]: song for song in LIBRARY}
+
+with open(os.path.join(ROOT, "library", "artists.json"), encoding="utf-8") as file:
+    FAVOURITES = re.compile("|".join(rf"\b{re.escape(name)}(?!\w)" for name in json.load(file)), re.I)
+# Songs people are likely to recognise, for the games
+FAMOUS = [song for song in LIBRARY if FAVOURITES.search(song["artist"])]
+
 MAX_BODY = 50_000
+MAX_CARD = 2_000_000  # a card is an image, so it gets more room
 MAX_AGE = 24 * 60 * 60  # seconds a Telegram login stays valid
 
 SYSTEM_PROMPT = """You are Moodify, a music bot with sharp taste. You run an app where people swipe right on songs they like and left on ones they don't.
@@ -214,10 +223,79 @@ traits: exactly 3 traits, at most 3 words each."""
     return taste
 
 
+INDIAN = {"Tamil", "Bollywood", "Telugu", "Malayalam", "Kannada", "Punjabi", "Indian", "Indian Pop", "Soundtrack", "Worldwide"}
+GAME_GENRES = {"Tamil": {"Tamil"}, "Bollywood": {"Bollywood"}, "K-pop": {"K-Pop"}}
+
+
+def game_pool(category: str, liked: list) -> list:
+    if category == "Songs I loved":
+        return [BY_ID[i] for i in liked if i in BY_ID]
+    if category in GAME_GENRES:
+        return [song for song in FAMOUS if song["genre"] in GAME_GENRES[category]]
+    return [song for song in FAMOUS if song["genre"] not in INDIAN | {"K-Pop"}]
+
+
+def ids(values) -> list:
+    return [int(value) for value in list(values or [])[:2000]]
+
+
+def make_rounds(data: dict, count: int = 10) -> dict:
+    """Guess the Song: each round has one song and three believable wrong answers."""
+    played = set(ids(data.get("had")))
+    pool = game_pool(str(data.get("category")), ids(data.get("liked_ids")))
+    fresh = [song for song in pool if song["id"] not in played]
+    if len(fresh) < count:
+        fresh = pool  # everything has been played, so start again
+    rounds = []
+    for song in random.sample(fresh, min(count, len(fresh))):
+        # Wrong answers come from the same genre, each by a different artist
+        others = [s for s in FAMOUS if s["genre"] == song["genre"]]
+        random.shuffle(others)
+        options = [song]
+        for other in others + random.sample(FAMOUS, 50):
+            if len(options) == 4:
+                break
+            if all(other["title"] != o["title"] and other["artist"] != o["artist"] for o in options):
+                options.append(other)
+        random.shuffle(options)
+        rounds.append({
+            "song": song,
+            "options": [{"id": o["id"], "title": o["title"], "artist": o["artist"]} for o in options],
+        })
+    return {"rounds": rounds}
+
+
+def make_battle(data: dict, size: int = 8) -> dict:
+    """Song Battle: eight songs, from the ones they loved first, then well-known ones."""
+    loved = [BY_ID[i] for i in dict.fromkeys(ids(data.get("liked_ids"))) if i in BY_ID]
+    songs = random.sample(loved, min(size, len(loved)))
+    genres = {song["genre"] for song in loved}
+    extras = [s for s in FAMOUS if s not in loved and (s["genre"] in genres or not genres)]
+    random.shuffle(extras)
+    for extra in extras + random.sample(FAMOUS, 50):
+        if len(songs) == size:
+            break
+        if all(extra["artist"] != s["artist"] and extra["id"] != s["id"] for s in songs):
+            songs.append(extra)
+    random.shuffle(songs)
+    return {"songs": songs, "loved": min(size, len(loved))}
+
+
+async def send_card(data: dict, user: dict) -> dict:
+    """Send someone the card their phone just drew, so they can save or forward it."""
+    image = base64.b64decode(str(data.get("image", "")), validate=True)
+    if not image.startswith(b"\xff\xd8\xff"):
+        raise ValueError("Not a JPEG")
+    async with Bot(bot.TELEGRAM_TOKEN) as telegram:
+        me = await telegram.get_me()
+        await telegram.send_photo(user["id"], image, caption=f"Made with Moodify 💚 t.me/{me.username}")
+    return {"sent": True}
+
+
 class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
-        if length > MAX_BODY:
+        if length > MAX_CARD:
             return self.respond(413, {"error": "too large"})
         try:
             data = json.loads(self.rfile.read(length))
@@ -226,10 +304,19 @@ class handler(BaseHTTPRequestHandler):
             return self.respond(400, {"error": "bad request"})
         if not user:
             return self.respond(401, {"error": "open this from Telegram"})
+        if length > MAX_BODY and data.get("action") != "card":
+            return self.respond(413, {"error": "too large"})
         started = False
         try:
-            if data.get("action") == "taste":
+            action = data.get("action")
+            if action == "taste":
                 return self.respond(200, asyncio.run(make_taste(data, user)))
+            if action == "guess":
+                return self.respond(200, make_rounds(data))
+            if action == "battle":
+                return self.respond(200, make_battle(data))
+            if action == "card":
+                return self.respond(200, asyncio.run(send_card(data, user)))
             for song in stream_deck(data):  # one song per line
                 if not started:
                     started = True

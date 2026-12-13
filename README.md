@@ -39,6 +39,8 @@ Search for your bot by its username and start chatting!
 - `/song` — Song analysis
 - `/genre` — Genre/country explorer
 - `/swipe` — Open the swipe app
+- `/guess` — Guess the song from a 3 second clip
+- `/battle` — Pick a champion from 8 songs
 - `/help` — Help menu
 
 ## Deployment (Vercel)

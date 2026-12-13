@@ -262,6 +262,8 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "*/lyric* — Find a song from lyrics\n"
         "*/sotd* — Song of the Day\n"
         "*/swipe* — Swipe on songs and find your taste\n"
+        "*/guess* — Guess the song in 3 seconds\n"
+        "*/battle* — Pick your champion song\n"
         "*/start* — Main menu",
         parse_mode="Markdown"
     )
@@ -321,15 +323,34 @@ async def lyric_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def sotd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await send_sotd(update)
 
-async def swipe_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def send_app_button(update: Update, context: ContextTypes.DEFAULT_TYPE,
+                          text: str, button: str, query: str = ""):
     if update.effective_chat.type != "private":
-        await update.message.reply_text(f"💚 Swiping works in a private chat with me: t.me/{context.bot.username}")
+        await update.message.reply_text(f"💚 That works in a private chat with me: t.me/{context.bot.username}")
         return
-    await update.message.reply_text(
+    await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup([
+        [InlineKeyboardButton(button, web_app=WebAppInfo(SWIPE_URL + query))]
+    ]))
+
+async def swipe_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await send_app_button(
+        update, context,
         "💚 Swipe right on songs you love, left on ones you don't. I learn as you go.",
-        reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("Start swiping", web_app=WebAppInfo(SWIPE_URL))]
-        ])
+        "Start swiping"
+    )
+
+async def guess_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await send_app_button(
+        update, context,
+        "🎧 Three seconds of a song, four answers. How long can you keep the streak?",
+        "Guess the Song", "?play=guess"
+    )
+
+async def battle_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await send_app_button(
+        update, context,
+        "🥊 Eight songs go in, one comes out as your champion.",
+        "Start the battle", "?play=battle"
     )
 
 # ─── Claude prompts ────────────────────────────────────────────────────────────
@@ -472,6 +493,8 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("lyric",  lyric_command))
     app.add_handler(CommandHandler("sotd",   sotd_command))
     app.add_handler(CommandHandler("swipe",  swipe_command))
+    app.add_handler(CommandHandler("guess",  guess_command))
+    app.add_handler(CommandHandler("battle", battle_command))
     app.add_handler(CallbackQueryHandler(button_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     return app

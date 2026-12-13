@@ -34,8 +34,12 @@ svg { display: block; fill: currentColor; }
   padding: calc(16px + var(--safe-top)) 20px calc(16px + env(safe-area-inset-bottom)); }
 
 /* Start */
-#start { justify-content: flex-end; gap: 22px; overflow-y: auto; }
-h1 { font-weight: 800; font-size: clamp(44px, 14vw, 64px); line-height: .92; letter-spacing: -.035em; text-wrap: balance; }
+#start { gap: 20px; overflow-y: auto; }
+#start > :first-child { margin-top: auto; }
+.games { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.games button { text-align: left; padding: 14px 15px; border-radius: 18px; border: 1.5px solid var(--line); font-weight: 800; font-size: 17px; line-height: 1.15; }
+.games small { display: block; margin-top: 4px; font-weight: 400; font-size: 13.5px; color: var(--dim); }
+h1 { font-weight: 800; font-size: clamp(40px, 13vw, 60px); line-height: .92; letter-spacing: -.035em; text-wrap: balance; }
 .lead { color: var(--dim); font-size: 17px; max-width: 32ch; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { padding: 10px 15px; border-radius: 99px; border: 1.5px solid var(--line); font-weight: 600; font-size: 15px; }
@@ -95,6 +99,54 @@ h1 { font-weight: 800; font-size: clamp(44px, 14vw, 64px); line-height: .92; let
 #likes small { color: var(--dim); font-size: 14px; }
 #sent { color: var(--dim); font-size: 15px; }
 
+/* Games */
+.back { align-self: flex-start; padding: 10px 0; color: var(--dim); font-weight: 600; font-size: 15px; }
+.quiet.back { align-self: auto; }
+#guessSetup { gap: 20px; overflow-y: auto; }
+#guessSetup h1 { margin-top: auto; }
+#guess { gap: 12px; }
+#streak, #battleRound { font-weight: 800; }
+#guessStage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+#clip { width: min(230px, 30dvh); aspect-ratio: 1; border-radius: 50%; background: rgba(255, 246, 236, .1); display: grid; place-content: center; gap: 12px; justify-items: center; }
+#clip .eq i { animation-play-state: paused; transform: scaleY(.3); }
+#clip.on .eq i { animation-play-state: running; }
+#clipText { font-weight: 600; font-size: 14px; }
+#answers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+#answers button { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; padding: 11px 15px; min-height: 58px; border-radius: 16px; border: 1.5px solid var(--line); background: rgba(23, 17, 31, .35); }
+#answers span { min-width: 0; }
+#answers b, #answers small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+#answers small { color: var(--dim); font-size: 13.5px; }
+#answers em { font-style: normal; font-weight: 800; flex: none; font-size: 14px; }
+#answers .right { background: var(--sun); color: var(--night); border-color: var(--sun); }
+#answers .right small { color: inherit; }
+#answers .wrong { border-color: var(--love); }
+#answers .wrong em { color: var(--love); }
+#answers .fade { opacity: .45; }
+#guessReveal { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 0; }
+#guessReveal > img { flex: 0 1 auto; min-height: 0; max-width: 78%; max-height: 34dvh; aspect-ratio: 1; object-fit: cover; border-radius: 18px; }
+#guessReveal .credit, #championSong .credit { margin: 0; }
+#ring { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1fr; gap: 12px; }
+.fighter { display: grid; grid-template-columns: minmax(0, 43%) 1fr; gap: 14px; align-items: center; min-height: 0; transition: opacity .3s, transform .3s; }
+.fighter .listen { position: relative; border-radius: 18px; overflow: hidden; aspect-ratio: 1; max-height: 100%; width: 100%; border: 3px solid transparent; }
+.fighter .listen img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 14px; }
+.fighter .listen span { position: absolute; left: 8px; bottom: 8px; padding: 3px 10px; border-radius: 99px; background: var(--night); font-weight: 600; font-size: 13px; }
+.fighter.on .listen { border-color: var(--sun); }
+.fighter h2 { font-weight: 800; font-size: 21px; line-height: 1.08; letter-spacing: -.02em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fighter p { color: var(--dim); font-size: 14.5px; margin: 3px 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fighter .facts { min-width: 0; padding: 0; }
+.fighter .pick { padding: 11px 18px; border-radius: 99px; background: var(--ink); color: var(--night); font-weight: 800; font-size: 15px; }
+.fighter .credit { margin-top: 9px; gap: 8px; font-size: 10.5px; line-height: 1.25; }
+.fighter .credit img { height: 25px; }
+.fighter.won { transform: scale(1.03); }
+.fighter.lost { opacity: .15; transform: scale(.94); }
+#champion { gap: 14px; justify-content: space-between; overflow-y: auto; }
+#championSong { display: flex; flex-direction: column; gap: 12px; }
+#championSong > img { width: 100%; max-width: 46dvh; aspect-ratio: 1; object-fit: cover; border-radius: 22px; align-self: center; }
+#championSong h1 { font-size: clamp(32px, 10vw, 46px); }
+#cardView { gap: 14px; align-items: center; justify-content: space-between; }
+#cardView > div { width: 100%; }
+#cardImage { flex: 0 1 auto; min-height: 0; max-width: 100%; border-radius: 16px; box-shadow: 0 20px 50px rgba(0, 0, 0, .4); }
+
 @media (max-height: 640px) { .facts .note { min-height: 0 } .round { width: 58px; height: 58px } .facts h2 { font-size: 24px } }
 @media (prefers-reduced-motion: reduce) { .eq i { animation-duration: 4s } .card.settle, .card.fling { transition-duration: .01s } #glow { transition: none } }
 </style>
@@ -110,6 +162,10 @@ h1 { font-weight: 800; font-size: clamp(44px, 14vw, 64px); line-height: .92; let
   <div>
     <button class="main" id="go">Play the first song</button>
     <button class="quiet" id="forget" hidden>Forget my taste and start over</button>
+  </div>
+  <div class="games">
+    <button id="openGuess">Guess the Song<small id="guessBest">Name it in 3 seconds</small></button>
+    <button id="openBattle">Song Battle<small>8 songs, 1 winner</small></button>
   </div>
 </main>
 
@@ -133,7 +189,45 @@ h1 { font-weight: 800; font-size: clamp(44px, 14vw, 64px); line-height: .92; let
   <p id="sent"></p>
   <ul id="likes"></ul>
   <div class="credit" id="tasteCredit"></div>
-  <div><button class="main" id="more">Keep swiping</button><button class="quiet" id="again">Pick a new mood</button></div>
+  <div><button class="main" id="tasteCard">Make my taste card</button><button class="quiet" id="more">Keep swiping</button><button class="quiet" id="again">Pick a new mood</button></div>
+</main>
+
+<main id="guessSetup" class="screen" hidden>
+  <button class="back">Back</button>
+  <h1>Name it in 3 seconds.</h1>
+  <p class="lead">You get a tiny clip and four answers. One miss ends the streak.</p>
+  <div class="chips" id="guessChips"></div>
+  <p class="lead" id="guessNote" role="status"></p>
+  <button class="main" id="guessGo">Play the first clip</button>
+</main>
+
+<main id="guess" class="screen" hidden>
+  <div class="bar"><button class="back">Quit</button><b id="streak"></b></div>
+  <div id="guessStage">
+    <button id="clip" aria-label="Play the clip again"><span class="eq"><i></i><i></i><i></i><i></i></span><b id="clipText"></b></button>
+    <div id="guessReveal" hidden></div>
+  </div>
+  <button class="quiet" id="longer">Give me 3 more seconds</button>
+  <div id="answers"></div>
+  <button class="main" id="guessNext" hidden></button>
+</main>
+
+<main id="battle" class="screen" hidden>
+  <div class="bar"><button class="back">Quit</button><b id="battleRound"></b></div>
+  <p class="lead" id="battleNote"></p>
+  <div id="ring"></div>
+</main>
+
+<main id="champion" class="screen" hidden>
+  <p class="lead">Your champion</p>
+  <div id="championSong"></div>
+  <div><button class="main" id="championCard">Make a winner card</button><button class="quiet" id="battleAgain">Battle again</button><button class="quiet back">Back to start</button></div>
+</main>
+
+<main id="cardView" class="screen" hidden>
+  <img id="cardImage" alt="Your Moodify card">
+  <p class="lead" id="cardNote" role="status"></p>
+  <div><button class="main" id="cardSend">Send it to my chat</button><button class="quiet" id="cardBack">Back</button></div>
 </main>
 
 <script src="starters.js"></script>
@@ -150,13 +244,14 @@ const BADGE = 'https://toolbox.marketingtools.apple.com/api/v2/badges/listen-on-
 // Liked and passed songs stay on this phone, so the next visit starts smarter
 const memory = (() => { try { return JSON.parse(localStorage.moodify) } catch {} })() || { liked: [], passed: [] }
 memory.ready ||= {}  // songs found for each mood but not swiped yet
-const remember = () => { try { localStorage.moodify = JSON.stringify({ liked: memory.liked.slice(-200), passed: memory.passed.slice(-200), ready: memory.ready }) } catch {} }
+const remember = () => { try { localStorage.moodify = JSON.stringify({ liked: memory.liked.slice(-200), passed: memory.passed.slice(-200), ready: memory.ready, best: memory.best, played: memory.played }) } catch {} }
 
 let vibe = VIBES[0]
 let cards = []       // songs ready to show
 let round = 0        // goes up when the mood changes, so late replies are ignored
 let loading = false, emptyDecks = 0
 let current = null
+let lastTaste = null
 
 // Two players: one plays while the other gets the next song ready
 const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='
@@ -391,8 +486,13 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) audio
 
 /* ---- Screens ---- */
 function screen(name) {
-  for (const id of ['start', 'play', 'taste']) $(id).hidden = id !== name
+  document.querySelectorAll('.screen').forEach(page => { page.hidden = page.id !== name })
+  try { tg.BackButton[name === 'start' ? 'hide' : 'show']() } catch {}
   if (name === 'start') { audio.pause(); $('glow').classList.remove('on'); $('forget').hidden = !(memory.liked.length + memory.passed.length) }
+}
+// Phones only allow sound after a tap, so use that tap on both players
+function unlock() {
+  for (const player of [audio, spare]) { player.src = SILENCE; player.play().catch(() => {}) }
 }
 function begin() {
   vibe = $('vibe').value.trim() || vibe
@@ -401,8 +501,7 @@ function begin() {
   $('mood').textContent = vibe
   $('wait').hidden = false
   waiting(); count(); screen('play')
-  // This tap is what lets the phone play sound later, so use it on both players
-  for (const player of [audio, spare]) { player.src = SILENCE; player.play().catch(() => {}) }
+  unlock()
   const saved = memory.ready[vibe] || []  // left over from last time
   saved.forEach(add)
   if (cards.length < 3) loadStarters()
@@ -414,6 +513,7 @@ async function reveal() {
   button.disabled = true; button.textContent = 'Reading your swipes…'
   try {
     const taste = await (await api({ action: 'taste' })).json()
+    lastTaste = taste
     $('name').textContent = taste.name
     $('about').textContent = taste.description
     $('traits').replaceChildren(...taste.traits.map(t => el('span', '', t)))
@@ -455,7 +555,14 @@ $('chips').append(...VIBES.map(name => {
 $('vibe').oninput = () => document.querySelectorAll('#chips .chip').forEach(c => c.setAttribute('aria-pressed', !$('vibe').value.trim() && c.textContent === vibe))
 
 try { tg.ready(); tg.expand(); tg.setHeaderColor('#17111f'); tg.setBackgroundColor('#17111f'); tg.disableVerticalSwipes() } catch {}
+</script>
+<script src="games.js"></script>
+<script>
+try { tg.BackButton.onClick(() => { stopGames(); screen('start') }) } catch {}
 screen('start')
+const open = new URLSearchParams(location.search).get('play')
+if (open === 'guess') openGuess()
+if (open === 'battle') startBattle()
 </script>
 </body>
 </html>
